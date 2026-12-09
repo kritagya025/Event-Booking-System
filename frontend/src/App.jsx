@@ -67,7 +67,6 @@ export default function App() {
     if (hash && hash !== 'home' && hash !== 'explore' && hash !== 'intro') return false;
     return true;
   });
-  const [isPortalExiting, setIsPortalExiting] = useState(false);
 
   const setActiveTab = (tab) => {
     const validTabs = ['home', 'explore', 'admin', 'my-bookings', 'wishlist', 'profile', 'login', 'register', 'studio', 'agency'];
@@ -548,27 +547,18 @@ export default function App() {
   return (
     <div className="bg-buttercream text-toy-black antialiased relative selection:bg-bubble-pink selection:text-white min-h-screen overflow-x-clip font-body">
       
-      {/* ─── WELCOME INTRO DISCOVERY PORTAL (Fixed Full-Screen Cross-Dissolve Overlay) ─── */}
-      {showWelcomePortal && (activeTab === 'home' || activeTab === 'explore') && (
+      {/* ─── WELCOME INTRO DISCOVERY PORTAL ─── */}
+      {showWelcomePortal && (activeTab === 'home' || activeTab === 'explore') ? (
         <WelcomeDiscoveryPortal
-          onExiting={() => setIsPortalExiting(true)}
           onDiscover={() => {
-            setIsPortalExiting(false);
             setShowWelcomePortal(false);
             setActiveTab('home');
-            window.location.hash = 'home';
+            window.scrollTo({ top: 0, behavior: 'instant' });
           }}
         />
-      )}
-
-      {/* ─── MAIN APPLICATION SHELL (Pristine, 100% sharp and rock-solid) ─── */}
-      <div 
-        className="w-full min-h-screen flex flex-col flex-1"
-        style={showWelcomePortal && !isPortalExiting ? {
-          opacity: 0,
-          pointerEvents: 'none',
-        } : undefined}
-      >
+      ) : (
+      /* ─── MAIN APPLICATION SHELL ─── */
+      <div className="w-full min-h-screen flex flex-col flex-1">
         {/* Navigation Header: Undisturbed natural placement, 100% sticky and fixed intact */}
         <Navbar 
           currentUser={currentUser}
@@ -640,15 +630,8 @@ export default function App() {
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center min-w-0">
               
-              {/* Hero Text & Quick Action (Slides up smoothly on entry) */}
-              <div 
-                className="lg:col-span-7 flex flex-col items-start text-left min-w-0 w-full"
-                style={showWelcomePortal ? {
-                  transform: isPortalExiting ? 'translateY(0)' : 'translateY(24px)',
-                  transition: isPortalExiting ? 'transform 1200ms cubic-bezier(0.16, 1, 0.3, 1)' : undefined,
-                  willChange: isPortalExiting ? 'transform' : undefined,
-                } : undefined}
-              >
+              {/* Hero Text & Quick Action */}
+              <div className="lg:col-span-7 flex flex-col items-start text-left min-w-0 w-full">
                 <h1 className="font-display font-black text-2xl xs:text-3xl sm:text-5xl md:text-6xl lg:text-7xl leading-[1.08] tracking-tight text-toy-black mb-6 sm:mb-7">
                   YOUR LIVE EVENT <br className="hidden sm:inline"/>
                   <span className="inline-block relative my-1 sm:my-0">
@@ -1384,6 +1367,7 @@ export default function App() {
         </div>
       </footer>
       </div>
+      )}
 
       {/* ─── MODALS ─── */}
       <SeatMapModal 
