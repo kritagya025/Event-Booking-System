@@ -88,11 +88,13 @@ public class EventService {
         return EventMapper.toDTO(savedEvent);
     }
 
+    @Transactional(readOnly = true)
     public Page<EventResponseDTO> getAllEvents(Pageable pageable) {
         return eventRepository.findByDeletedFalse(pageable)
                 .map(EventMapper::toDTO);
     }
 
+    @Transactional(readOnly = true)
     public Page<EventResponseDTO> searchEvents(String category, LocalDate dateFrom, LocalDate dateTo,
                                                 Long venueId, String city, String keyword,
                                                 BigDecimal minPrice, BigDecimal maxPrice,
@@ -102,6 +104,7 @@ public class EventService {
         return eventRepository.findAll(spec, pageable).map(EventMapper::toDTO);
     }
 
+    @Transactional(readOnly = true)
     @Cacheable(value = "events", key = "#id")
     public EventResponseDTO getEvent(Long id) {
         log.debug("Fetching event from database for ID: {}", id);
@@ -110,6 +113,7 @@ public class EventService {
         return EventMapper.toDTO(event);
     }
 
+    @Transactional(readOnly = true)
     public List<EventResponseDTO> getEventsByVenue(Long venueId) {
         if (!venueRepository.existsById(venueId)) {
             throw new VenueNotFoundException(venueId);
@@ -191,6 +195,7 @@ public class EventService {
         }
     }
 
+    @Transactional(readOnly = true)
     public EventAnalyticsDTO getEventAnalytics(Long eventId) {
         Event event = eventRepository.findByIdAndDeletedFalse(eventId)
                 .orElseThrow(() -> new EventNotFoundException(eventId));
@@ -218,35 +223,63 @@ public class EventService {
         );
     }
 
-    public List<EventResponseDTO> getPopularEvents(int limit) {
-        Pageable pageable = PageRequest.of(0, limit);
-        return eventRepository.findByDeletedFalse(pageable)
-                .stream()
-                .sorted(Comparator.comparing(Event::getViewCount, Comparator.nullsLast(Comparator.reverseOrder())))
+    @Transactional(readOnly = true)
+    public List<EventResponseDTO> getPopularEvents(final int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        final Pageable pageable = PageRequest.of(0, limit, Sort.by(Sort.Direction.DESC, "viewCount"));
+        final Page<Event> page = eventRepository.findByDeletedFalse(pageable);
+        if (page == null) {
+            return List.of();
+        }
+        return page.stream()
                 .map(EventMapper::toDTO)
                 .collect(Collectors.toList());
     }
 
-    public List<EventResponseDTO> getTrendingEvents(int limit) {
-        List<Event> upcomingEvents = eventRepository.findByDeletedFalse(PageRequest.of(0, 100, Sort.by("eventDate").ascending()))
-                .stream()
-                .filter(e -> e.getEventDate() != null && !e.getEventDate().isBefore(LocalDate.now()))
+    @Transactional(readOnly = true)
+    public List<EventResponseDTO> getTrendingEvents(final int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        final List<Event> upcomingEvents = eventRepository
+                .findByDeletedFalseAndEventDateGreaterThanEqualOrderByEventDateAsc(LocalDate.now(), PageRequest.of(0, 100));
+        if (upcomingEvents == null || upcomingEvents.isEmpty()) {
+            return List.of();
+        }
+
+        final List<Long> eventIds = upcomingEvents.stream()
+                .map(Event::getId)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toList());
 
+        final Map<Long, Long> confirmedCounts = new HashMap<>();
+        if (!eventIds.isEmpty()) {
+            final List<Object[]> countRows = bookingRepository.countBookingsByEventIdsAndStatus(eventIds, BookingStatus.CONFIRMED);
+            if (countRows != null) {
+                for (Object[] row : countRows) {
+                    if (row[0] instanceof Long id && row[1] instanceof Number count) {
+                        confirmedCounts.put(id, count.longValue());
+                    }
+                }
+            }
+        }
+
         return upcomingEvents.stream()
-                .sorted((e1, e2) -> {
-                    Long count1 = bookingRepository.countByEventIdAndBookingStatus(e1.getId(), BookingStatus.CONFIRMED);
-                    Long count2 = bookingRepository.countByEventIdAndBookingStatus(e2.getId(), BookingStatus.CONFIRMED);
-                    return count2.compareTo(count1);
-                })
+                .sorted(Comparator.comparingLong((Event e) -> confirmedCounts.getOrDefault(e.getId(), 0L)).reversed())
                 .limit(limit)
                 .map(EventMapper::toDTO)
                 .collect(Collectors.toList());
     }
 
-    public List<EventResponseDTO> getRecommendedEvents(User user, int limit) {
-        List<Booking> userBookings = bookingRepository.findByUserId(user.getId());
-        Set<String> userCategories = userBookings.stream()
+    @Transactional(readOnly = true)
+    public List<EventResponseDTO> getRecommendedEvents(final User user, final int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+        final List<Booking> userBookings = bookingRepository.findByUserId(user.getId());
+        final Set<String> userCategories = userBookings.stream()
                 .map(b -> b.getEvent().getCategory())
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
@@ -255,9 +288,13 @@ public class EventService {
             return getPopularEvents(limit);
         }
 
-        return eventRepository.findByDeletedFalse(PageRequest.of(0, 100, Sort.by("eventDate").ascending()))
-                .stream()
-                .filter(e -> e.getEventDate() != null && !e.getEventDate().isBefore(LocalDate.now()))
+        final List<Event> upcomingEvents = eventRepository
+                .findByDeletedFalseAndEventDateGreaterThanEqualOrderByEventDateAsc(LocalDate.now(), PageRequest.of(0, 100));
+        if (upcomingEvents == null) {
+            return List.of();
+        }
+
+        return upcomingEvents.stream()
                 .filter(e -> e.getCategory() != null && userCategories.contains(e.getCategory()))
                 .limit(limit)
                 .map(EventMapper::toDTO)

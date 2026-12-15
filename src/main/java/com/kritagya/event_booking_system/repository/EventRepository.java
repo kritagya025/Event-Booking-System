@@ -30,6 +30,12 @@ public interface EventRepository extends JpaRepository<Event, Long>, JpaSpecific
     @EntityGraph(attributePaths = {"venue", "organizer"})
     List<Event> findByEventDateAndDeletedFalse(LocalDate eventDate);
 
+    @EntityGraph(attributePaths = {"venue", "organizer"})
+    List<Event> findByIdInAndDeletedFalse(List<Long> ids);
+
+    @EntityGraph(attributePaths = {"venue", "organizer"})
+    List<Event> findByDeletedFalseAndEventDateGreaterThanEqualOrderByEventDateAsc(LocalDate date, Pageable pageable);
+
     @org.springframework.data.jpa.repository.Modifying
     @org.springframework.data.jpa.repository.Query("UPDATE Event e SET e.viewCount = COALESCE(e.viewCount, 0) + 1 WHERE e.id = :eventId AND e.deleted = false")
     int incrementViewCount(@org.springframework.data.repository.query.Param("eventId") Long eventId);

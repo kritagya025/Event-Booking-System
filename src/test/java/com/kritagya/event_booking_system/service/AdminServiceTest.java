@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -26,6 +27,8 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -77,7 +80,7 @@ class AdminServiceTest {
     }
 
     @Test
-    @DisplayName("getDashboard succeeds and handles null event dates gracefully")
+    @DisplayName("getDashboard uses aggregated top-booked queries instead of full-table findAll")
     void testGetDashboard_HandlesNullEventDate() {
         when(userRepository.count()).thenReturn(1L);
         when(eventRepository.count()).thenReturn(2L);
@@ -86,8 +89,10 @@ class AdminServiceTest {
         when(bookingRepository.sumRevenueByStatusSince(org.mockito.ArgumentMatchers.eq(BookingStatus.CONFIRMED), org.mockito.ArgumentMatchers.any())).thenReturn(new BigDecimal("100.00"));
         when(eventRepository.countByDeletedFalseAndEventDateAfter(org.mockito.ArgumentMatchers.any())).thenReturn(1L);
         when(eventRepository.countByDeletedFalseAndStatus(EventStatus.CANCELLED)).thenReturn(0L);
-        when(bookingRepository.findAll()).thenReturn(List.of(confirmedBooking, nullDateBooking));
-        when(eventRepository.findAll()).thenReturn(List.of(eventWithDate, eventNullDate));
+        when(bookingRepository.findTopBookedEventQuantitiesByStatus(BookingStatus.CONFIRMED, PageRequest.of(0, 5)))
+                .thenReturn(List.of(new Object[]{100L, 2L}, new Object[]{101L, 1L}));
+        when(eventRepository.findByIdInAndDeletedFalse(List.of(100L, 101L)))
+                .thenReturn(List.of(eventNullDate, eventWithDate));
 
         AdminDashboardDTO dashboard = adminService.getDashboard();
 
@@ -95,7 +100,11 @@ class AdminServiceTest {
         assertThat(dashboard.getTotalUsers()).isEqualTo(1L);
         assertThat(dashboard.getTotalEvents()).isEqualTo(2L);
         assertThat(dashboard.getTotalRevenue()).isEqualByComparingTo(new BigDecimal("150.00"));
-        assertThat(dashboard.getUpcomingEventsCount()).isEqualTo(1L); // Only eventWithDate is upcoming
+        assertThat(dashboard.getUpcomingEventsCount()).isEqualTo(1L);
+        assertThat(dashboard.getPopularEvents()).hasSize(2);
+        assertThat(dashboard.getPopularEvents().get(0).getId()).isEqualTo(100L);
+        verify(bookingRepository, never()).findAll();
+        verify(eventRepository, never()).findAll();
     }
 
     @Test

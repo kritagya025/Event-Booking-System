@@ -5,6 +5,7 @@ import com.kritagya.event_booking_system.dto.EventResponseDTO;
 import com.kritagya.event_booking_system.entity.Event;
 import com.kritagya.event_booking_system.entity.User;
 import com.kritagya.event_booking_system.entity.Venue;
+import com.kritagya.event_booking_system.enums.BookingStatus;
 import com.kritagya.event_booking_system.enums.EventStatus;
 import com.kritagya.event_booking_system.enums.Role;
 import com.kritagya.event_booking_system.exception.EventNotFoundException;
@@ -21,6 +22,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -176,5 +179,38 @@ class EventServiceTest {
 
         verify(eventRepository).incrementViewCount(1L);
         verify(eventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("getPopularEvents delegates sorting by viewCount DESC to database pageable")
+    void getPopularEvents_UsesDatabaseSort() {
+        Pageable expectedPageable = PageRequest.of(0, 5, Sort.by(Sort.Direction.DESC, "viewCount"));
+        when(eventRepository.findByDeletedFalse(expectedPageable)).thenReturn(new PageImpl<>(List.of(event)));
+
+        List<EventResponseDTO> result = eventService.getPopularEvents(5);
+
+        assertThat(result).hasSize(1);
+        verify(eventRepository).findByDeletedFalse(expectedPageable);
+    }
+
+    @Test
+    @DisplayName("getTrendingEvents batches booking count aggregation without N+1 per-event queries")
+    void getTrendingEvents_BatchesBookingCounts() {
+        Event eventTwo = new Event("Event Two", "Desc", LocalDate.now().plusDays(10),
+                LocalTime.of(12, 0), LocalTime.of(15, 0), "TECH",
+                EventStatus.PUBLISHED, BigDecimal.valueOf(80), 50, venue);
+        ReflectionTestUtils.setField(event, "id", 1L);
+        ReflectionTestUtils.setField(eventTwo, "id", 2L);
+
+        when(eventRepository.findByDeletedFalseAndEventDateGreaterThanEqualOrderByEventDateAsc(
+                any(LocalDate.class), eq(PageRequest.of(0, 100))))
+                .thenReturn(List.of(event, eventTwo));
+        when(bookingRepository.countBookingsByEventIdsAndStatus(List.of(1L, 2L), BookingStatus.CONFIRMED))
+                .thenReturn(List.of(new Object[]{1L, 3L}, new Object[]{2L, 12L}));
+
+        List<EventResponseDTO> result = eventService.getTrendingEvents(2);
+
+        assertThat(result).extracting(EventResponseDTO::getId).containsExactly(2L, 1L);
+        verify(bookingRepository, never()).countByEventIdAndBookingStatus(any(), any());
     }
 }

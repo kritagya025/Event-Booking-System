@@ -2,6 +2,7 @@ package com.kritagya.event_booking_system.repository;
 
 import com.kritagya.event_booking_system.entity.Booking;
 import com.kritagya.event_booking_system.enums.BookingStatus;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -48,6 +49,16 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     @Query("SELECT COALESCE(SUM(b.quantity), 0) FROM Booking b WHERE b.bookingStatus <> com.kritagya.event_booking_system.enums.BookingStatus.CANCELLED")
     Long sumTotalTicketsBooked();
+
+    @Query("SELECT b.event.id, COALESCE(SUM(b.quantity), 0) FROM Booking b " +
+           "WHERE b.bookingStatus = :status AND b.event IS NOT NULL AND b.event.deleted = false " +
+           "GROUP BY b.event.id ORDER BY COALESCE(SUM(b.quantity), 0) DESC")
+    List<Object[]> findTopBookedEventQuantitiesByStatus(@Param("status") BookingStatus status, Pageable pageable);
+
+    @Query("SELECT b.event.id, COUNT(b) FROM Booking b " +
+           "WHERE b.bookingStatus = :status AND b.event.id IN :eventIds " +
+           "GROUP BY b.event.id")
+    List<Object[]> countBookingsByEventIdsAndStatus(@Param("eventIds") List<Long> eventIds, @Param("status") BookingStatus status);
 
     @org.springframework.data.jpa.repository.Modifying
     @Query("DELETE FROM Booking b WHERE b.event.id = :eventId")

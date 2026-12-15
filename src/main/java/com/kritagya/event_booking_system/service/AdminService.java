@@ -14,6 +14,9 @@ import com.kritagya.event_booking_system.repository.EventRepository;
 import com.kritagya.event_booking_system.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,32 +60,67 @@ public class AdminService {
         long upcomingEventsCount = eventRepository.countByDeletedFalseAndEventDateAfter(LocalDate.now());
         long cancelledEventsCount = eventRepository.countByDeletedFalseAndStatus(EventStatus.CANCELLED);
 
-        // Popular events: top 5 events sorted by total booked quantity
-        List<Booking> allBookings = bookingRepository.findAll();
-        List<Event> allEvents = eventRepository.findAll();
-
-        Map<Long, Integer> eventBookingCounts = new HashMap<>();
-        for (Booking b : allBookings) {
-            if (b.getBookingStatus() == BookingStatus.CONFIRMED && b.getEvent() != null) {
-                eventBookingCounts.put(b.getEvent().getId(),
-                        eventBookingCounts.getOrDefault(b.getEvent().getId(), 0) + b.getQuantity());
-            }
-        }
-
-        List<EventResponseDTO> popularEvents = allEvents.stream()
-                .filter(e -> !e.isDeleted())
-                .sorted((e1, e2) -> Integer.compare(
-                        eventBookingCounts.getOrDefault(e2.getId(), 0),
-                        eventBookingCounts.getOrDefault(e1.getId(), 0)))
-                .limit(5)
-                .map(EventMapper::toDTO)
-                .collect(Collectors.toList());
+        // Popular events: top 5 non-deleted events sorted by confirmed booked quantity via database aggregation
+        final List<EventResponseDTO> popularEvents = resolveTopPopularEvents(5);
 
         return new AdminDashboardDTO(
                 totalUsers, totalEvents, totalBookings,
                 totalRevenue, todayRevenue,
                 upcomingEventsCount, cancelledEventsCount, popularEvents
         );
+    }
+
+    private List<EventResponseDTO> resolveTopPopularEvents(final int limit) {
+        final List<Object[]> topBookedRows = bookingRepository.findTopBookedEventQuantitiesByStatus(
+                BookingStatus.CONFIRMED, PageRequest.of(0, limit));
+
+        final List<Long> orderedTopIds = new ArrayList<>();
+        if (topBookedRows != null) {
+            for (Object[] row : topBookedRows) {
+                if (row[0] instanceof Long eventId) {
+                    orderedTopIds.add(eventId);
+                }
+            }
+        }
+
+        final List<Event> rankedEvents = new ArrayList<>();
+        final Set<Long> seenIds = new HashSet<>();
+        if (!orderedTopIds.isEmpty()) {
+            final List<Event> fetched = eventRepository.findByIdInAndDeletedFalse(orderedTopIds);
+            final Map<Long, Event> byId = new HashMap<>();
+            if (fetched != null) {
+                for (Event event : fetched) {
+                    if (event.getId() != null) {
+                        byId.put(event.getId(), event);
+                    }
+                }
+            }
+            for (Long id : orderedTopIds) {
+                final Event event = byId.get(id);
+                if (event != null && seenIds.add(id)) {
+                    rankedEvents.add(event);
+                }
+            }
+        }
+
+        if (rankedEvents.size() < limit) {
+            final Page<Event> fallbackPage = eventRepository.findByDeletedFalse(
+                    PageRequest.of(0, limit, Sort.by(Sort.Direction.DESC, "viewCount")));
+            if (fallbackPage != null) {
+                for (Event event : fallbackPage) {
+                    if (rankedEvents.size() >= limit) {
+                        break;
+                    }
+                    if (event.getId() == null || seenIds.add(event.getId())) {
+                        rankedEvents.add(event);
+                    }
+                }
+            }
+        }
+
+        return rankedEvents.stream()
+                .map(EventMapper::toDTO)
+                .collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
