@@ -1,5 +1,4 @@
-// Build version: 20261116.4-permanent-bento-showcase
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Navbar from './components/Navbar';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
@@ -19,50 +18,33 @@ import ApiDocsModal from './components/ApiDocsModal';
 import EventHubArcadeRunner from './components/EventHubArcadeRunner';
 import WelcomeDiscoveryPortal from './components/WelcomeDiscoveryPortal';
 import FastDesignStudio from './components/FastDesignStudio';
-
-import EventCardSkeleton from './components/EventCardSkeleton';
-import { 
-  ModernLandscapeTicketPass, 
-  BentoSpotlightPass
-} from './components/ModernTicketPass';
-import { 
-  TicketSticker, 
-  PopcornBucketSticker, 
-  CircusTentSticker,
-  CinemaSeatSticker,
-  SecurityShieldSticker,
-  PaymentCardSticker,
-  HourglassWaitlistSticker,
-  ThermometerVibeSticker,
-  CityLocationSticker
-} from './components/CustomStickers';
-import { 
-  Bell, AlertCircle, Check, 
-  Search, RotateCcw, Film, Ticket, Sparkles,
-  Music, Theater, Laptop, Trophy, Calendar, Clock, MapPin
-} from 'lucide-react';
+import ToastContainer from './components/common/ToastContainer';
+import HeroSection from './components/home/HeroSection';
+import CreatorArcadeBar from './components/home/CreatorArcadeBar';
+import ToyboxFeaturesSection from './components/home/ToyboxFeaturesSection';
+import ExploreCatalogSection from './components/home/ExploreCatalogSection';
+import Footer from './components/home/Footer';
+import { useToasts } from './hooks/useToasts';
+import { useEventCatalog } from './hooks/useEventCatalog';
 import { getStoredUser, clearAuthSession } from './services/api';
-import { fetchEvents, fetchPopularEvents, fetchTicketsBookedCount, searchEvents, deleteEventById } from './services/eventsApi';
+import { deleteEventById } from './services/eventsApi';
 import { addToWishlist, joinWaitlist } from './services/bookingsApi';
-import { formatPrice, subscribeCurrencyChange } from './services/currency';
-import { isCinemaEvent } from './utils/eventUtils';
-import { mockEvents, INDIA_CITY_HUBS } from './data/mockEvents';
+import { subscribeCurrencyChange } from './services/currency';
+import { mockEvents } from './data/mockEvents';
 
-// Toggle to show/hide the real-time ticket counter feature in the UI (kept false until user instructs to show)
 const SHOW_REALTIME_TICKET_COUNTER = false;
+const VALID_TABS = ['home', 'explore', 'admin', 'my-bookings', 'wishlist', 'profile', 'login', 'register', 'studio', 'agency'];
+
+function getInitialTab() {
+  const hash = window.location.hash.replace('#', '');
+  if (hash && VALID_TABS.includes(hash)) return hash;
+  const saved = localStorage.getItem('active_nav_tab');
+  if (saved && VALID_TABS.includes(saved)) return saved;
+  return 'home';
+}
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(null);
-  
-  const getInitialTab = () => {
-    const hash = window.location.hash.replace('#', '');
-    const validTabs = ['home', 'explore', 'admin', 'my-bookings', 'wishlist', 'profile', 'login', 'register', 'studio', 'agency'];
-    if (hash && validTabs.includes(hash)) return hash;
-    const saved = localStorage.getItem('active_nav_tab');
-    if (saved && validTabs.includes(saved)) return saved;
-    return 'home';
-  };
-
+  const [currentUser, setCurrentUser] = useState(() => getStoredUser());
   const [activeTab, setActiveTabState] = useState(getInitialTab);
   const [showWelcomePortal, setShowWelcomePortal] = useState(() => {
     const hash = window.location.hash.replace('#', '');
@@ -70,37 +52,7 @@ export default function App() {
     return true;
   });
 
-  const setActiveTab = (tab) => {
-    const validTabs = ['home', 'explore', 'admin', 'my-bookings', 'wishlist', 'profile', 'login', 'register', 'studio', 'agency'];
-    const target = validTabs.includes(tab) ? tab : 'home';
-    setActiveTabState(target);
-    localStorage.setItem('active_nav_tab', target);
-    window.location.hash = target;
-  };
-
-  useEffect(() => {
-    const handleHashChange = () => {
-      const hash = window.location.hash.replace('#', '');
-      if (hash === 'intro') {
-        setActiveTabState('home');
-        setShowWelcomePortal(true);
-      } else {
-        const validTabs = ['home', 'explore', 'admin', 'my-bookings', 'wishlist', 'profile', 'login', 'register', 'studio', 'agency'];
-        if (hash && validTabs.includes(hash)) {
-          setActiveTabState(hash);
-        }
-      }
-    };
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
-  }, []);
-
   const [, setCurrencyState] = useState(Date.now());
-
-  useEffect(() => {
-    return subscribeCurrencyChange(() => setCurrencyState(Date.now()));
-  }, []);
-
   const [isSeatMapOpen, setIsSeatMapOpen] = useState(false);
   const [isCheckInOpen, setIsCheckInOpen] = useState(false);
   const [isCreateEventOpen, setIsCreateEventOpen] = useState(false);
@@ -114,246 +66,106 @@ export default function App() {
   const [isApiDocsOpen, setIsApiDocsOpen] = useState(false);
 
   const [selectedEvent, setSelectedEvent] = useState(null);
-  const [events, setEvents] = useState([]);
-  const [allMasterEvents, setAllMasterEvents] = useState([]);
-  const [popularEvents, setPopularEvents] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [totalTicketsBooked, setTotalTicketsBooked] = useState(null);
-
   const [vibeMode, setVibeMode] = useState({
     title: '140BPM Feral Warehouse Rave! (Maximum Euphoria)',
     color: '#FF4081',
-    id: 'feral'
+    id: 'feral',
   });
 
-  const [filters, setFilters] = useState({
-    category: '',
-    city: '',
-    keyword: '',
-    dateFrom: '',
-    dateTo: '',
-    minPrice: '',
-    maxPrice: '',
-    sort: ''
-  });
-
-  const filtersRef = useRef(filters);
-  const allMasterEventsRef = useRef([]);
   const catalogRef = useRef(null);
-  const backendOnlineRef = useRef(true);
+  const { toasts, showToast } = useToasts();
+  const {
+    events,
+    setEvents,
+    popularEvents,
+    setPopularEvents,
+    loading,
+    totalTicketsBooked,
+    filters,
+    setFilters,
+    filtersRef,
+    categories,
+    categoryCounts,
+    hasActiveFilters,
+    applyLiveFilter,
+    handleSearchAndFilter,
+    handleClearSearch,
+    fetchCatalogData,
+    scrollToResults,
+  } = useEventCatalog(catalogRef);
 
-  const categoryCounts = useMemo(() => {
-    const master = allMasterEvents.length > 0 
-      ? allMasterEvents 
-      : (allMasterEventsRef.current.length > 0 ? allMasterEventsRef.current : mockEvents);
-    const counts = { ALL: master.length, CINEMA: 0, MUSIC: 0, THEATER: 0, TECH: 0, SPORTS: 0 };
-    master.forEach((e) => {
-      if (isCinemaEvent(e)) {
-        counts.CINEMA = (counts.CINEMA || 0) + 1;
-      } else if (counts[e.category] !== undefined) {
-        counts[e.category] = (counts[e.category] || 0) + 1;
-      }
-    });
-    return counts;
-  }, [allMasterEvents]);
-
-  const categories = useMemo(() => [
-    { id: '', key: 'ALL', label: 'All Shows', icon: Sparkles },
-    { id: 'CINEMA', key: 'CINEMA', label: 'Cinema & IMAX', icon: Film },
-    { id: 'MUSIC', key: 'MUSIC', label: 'Concerts & Music', icon: Music },
-    { id: 'THEATER', key: 'THEATER', label: 'Theater & Stage', icon: Theater },
-    { id: 'TECH', key: 'TECH', label: 'Tech & Summits', icon: Laptop },
-    { id: 'SPORTS', key: 'SPORTS', label: 'Sports & eSports', icon: Trophy },
-  ], []);
-
-  const scrollToResults = () => {
-    if (catalogRef.current) {
-      catalogRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+  const setActiveTab = (tab) => {
+    const target = VALID_TABS.includes(tab) ? tab : 'home';
+    setActiveTabState(target);
+    localStorage.setItem('active_nav_tab', target);
+    window.location.hash = target;
   };
 
   useEffect(() => {
-    filtersRef.current = filters;
-  }, [filters]);
-
-  const [toasts, setToasts] = useState([]);
-
-  useEffect(() => {
-    const user = getStoredUser();
-    if (user) setCurrentUser(user);
-
-    fetchCatalogData();
-
-    const interval = setInterval(() => {
-      if (backendOnlineRef.current) {
-        fetchCatalogData(true);
+    const handleHashChange = () => {
+      const hash = window.location.hash.replace('#', '');
+      if (hash === 'intro') {
+        setActiveTabState('home');
+        setShowWelcomePortal(true);
+      } else if (hash && VALID_TABS.includes(hash)) {
+        setActiveTabState(hash);
       }
-    }, 10000);
-
-    window.addEventListener('auth-expired', handleLogout);
-    const onTicketBooked = () => fetchCatalogData(true);
-    window.addEventListener('ticket-booked', onTicketBooked);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('auth-expired', handleLogout);
-      window.removeEventListener('ticket-booked', onTicketBooked);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  const showToast = (message, type = 'info') => {
-    const id = Date.now();
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
-  };
+  useEffect(() => subscribeCurrencyChange(() => setCurrencyState(Date.now())), []);
 
-  const fetchCatalogData = async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
-    try {
-      const [allEv, popEv, ticketsStat] = await Promise.all([
-        fetchEvents(50).catch(() => null),
-        fetchPopularEvents(4).catch(() => null),
-        fetchTicketsBookedCount().catch(() => null)
-      ]);
-
-      if (ticketsStat && typeof ticketsStat.totalTicketsBooked === 'number') {
-        setTotalTicketsBooked(ticketsStat.totalTicketsBooked);
-      } else {
-        const localBookings = JSON.parse(localStorage.getItem('my_local_bookings') || '[]');
-        const localCount = localBookings.reduce((sum, b) => sum + (b.quantity || (b.seats?.length || 1)), 0);
-        setTotalTicketsBooked((prev) => (prev !== null ? prev : localCount));
-      }
-
-      let freshList = [];
-      if (allEv && Array.isArray(allEv.content) && allEv.content.length > 0) {
-        freshList = allEv.content;
-        backendOnlineRef.current = true;
-      } else {
-        freshList = mockEvents;
-        if (!allEv) backendOnlineRef.current = false;
-      }
-
-      setAllMasterEvents(freshList);
-      allMasterEventsRef.current = freshList;
-
-      const currentFilters = filtersRef.current;
-      if (hasActiveFilters(currentFilters) || currentFilters.sort) {
-        applyLiveFilter(currentFilters, freshList);
-      } else {
-        setEvents(freshList);
-      }
-
-      if (popEv && Array.isArray(popEv) && popEv.length > 0) setPopularEvents(popEv);
-      else setPopularEvents(mockEvents.slice(0, 3));
-
-    } catch {
-      backendOnlineRef.current = false;
-      setAllMasterEvents(mockEvents);
-      allMasterEventsRef.current = mockEvents;
-      setEvents(mockEvents);
-      setPopularEvents(mockEvents.slice(0, 3));
-      const localBookings = JSON.parse(localStorage.getItem('my_local_bookings') || '[]');
-      const localCount = localBookings.reduce((sum, b) => sum + (b.quantity || (b.seats?.length || 1)), 0);
-      setTotalTicketsBooked((prev) => (prev !== null ? prev : localCount));
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  };
-
-  const hasActiveFilters = (criteria) => Object.values(criteria).some((value) => value !== '');
-
-  const sortEvents = (list, sort = filters.sort) => {
-    if (!sort) return list;
-    const [field, direction] = sort.split(',');
-    const multiplier = direction === 'desc' ? -1 : 1;
-    return [...list].sort((left, right) => {
-      const leftValue = left[field];
-      const rightValue = right[field];
-      if (leftValue == null && rightValue == null) return 0;
-      if (leftValue == null) return 1;
-      if (rightValue == null) return -1;
-      const comparison = field === 'ticketPrice'
-        ? Number(leftValue) - Number(rightValue)
-        : String(leftValue).localeCompare(String(rightValue));
-      return comparison * multiplier;
-    });
-  };
-
-  const applyLiveFilter = (criteria = filters, sourceList = null) => {
-    const masterSource = sourceList || (allMasterEventsRef.current.length > 0 ? allMasterEventsRef.current : (allMasterEvents.length > 0 ? allMasterEvents : mockEvents));
-    let list = [...masterSource];
-
-    if (criteria.category) {
-      if (criteria.category === 'CINEMA') {
-        list = list.filter((e) => isCinemaEvent(e));
-      } else {
-        list = list.filter((e) => e.category === criteria.category);
-      }
-    }
-    if (criteria.city && criteria.city.trim()) {
-      const ctLower = criteria.city.trim().toLowerCase();
-      list = list.filter((e) => e.venueAddress && e.venueAddress.toLowerCase().includes(ctLower));
-    }
-
-    if (criteria.keyword && criteria.keyword.trim()) {
-      const tokens = criteria.keyword.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      list = list.filter((e) => {
-        const searchableText = [
-          e.name,
-          e.description,
-          e.category,
-          e.venueName,
-          e.venueAddress,
-          e.currency
-        ].filter(Boolean).join(' ').toLowerCase();
-
-        return tokens.some((token) => searchableText.includes(token));
-      });
-    }
-
-    if (criteria.dateFrom) list = list.filter((e) => e.eventDate >= criteria.dateFrom);
-    if (criteria.dateTo) list = list.filter((e) => e.eventDate <= criteria.dateTo);
-    if (criteria.minPrice !== '') list = list.filter((e) => Number(e.ticketPrice) >= Number(criteria.minPrice));
-    if (criteria.maxPrice !== '') list = list.filter((e) => Number(e.ticketPrice) <= Number(criteria.maxPrice));
-
-    setEvents(sortEvents(list, criteria.sort));
-  };
-
-  const handleSearchAndFilter = async (criteria = filters) => {
-    setLoading(true);
-    try {
-      const res = await searchEvents(criteria);
-      if (res && Array.isArray(res.content)) {
-        setEvents(sortEvents(res.content, criteria.sort));
-      } else {
-        applyLiveFilter(criteria);
-      }
-      if (hasActiveFilters(criteria)) {
-        scrollToResults();
-      }
-    } catch {
-      applyLiveFilter(criteria);
-      scrollToResults();
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleClearSearch = () => {
-    const clearedFilters = { category: '', dateFrom: '', dateTo: '', city: '', keyword: '', minPrice: '', maxPrice: '', sort: '' };
-    filtersRef.current = clearedFilters;
-    setFilters(clearedFilters);
-    setEvents(allMasterEventsRef.current.length > 0 ? allMasterEventsRef.current : mockEvents);
-    fetchCatalogData();
-  };
+  useEffect(() => {
+    const onAuthExpired = () => {
+      clearAuthSession();
+      setCurrentUser(null);
+      setActiveTabState('home');
+      localStorage.setItem('active_nav_tab', 'home');
+      window.location.hash = 'home';
+      showToast('Signed out of session', 'info');
+    };
+    window.addEventListener('auth-expired', onAuthExpired);
+    return () => window.removeEventListener('auth-expired', onAuthExpired);
+  }, [showToast]);
 
   const handleLogout = () => {
     clearAuthSession();
     setCurrentUser(null);
     setActiveTab('home');
     showToast('Signed out of session', 'info');
+  };
+
+  const handleNavigate = (tab, params = {}) => {
+    let targetTab = tab;
+    if (currentUser && currentUser.role === 'ORGANIZER' && (targetTab === 'my-bookings' || targetTab === 'wishlist')) {
+      showToast('Organizers do not have customer booking pages.', 'info');
+      targetTab = 'home';
+    }
+    const finalTab = targetTab === 'events' || targetTab === 'explore' ? 'home' : targetTab;
+    setActiveTabState(finalTab);
+    localStorage.setItem('active_nav_tab', finalTab);
+    window.location.hash = finalTab;
+
+    if (params.keyword !== undefined) {
+      const nextFilters = { ...filtersRef.current, keyword: params.keyword };
+      setFilters(nextFilters);
+      handleSearchAndFilter(nextFilters);
+    }
+    if (params.category !== undefined) {
+      const nextFilters = { ...filtersRef.current, category: params.category };
+      setFilters(nextFilters);
+      handleSearchAndFilter(nextFilters);
+    }
+    if (tab === 'checkin') setIsCheckInOpen(true);
+    if (tab === 'create-event') setIsCreateEventOpen(true);
+
+    if (tab === 'events' || tab === 'explore' || tab === 'all-events') {
+      setTimeout(() => {
+        scrollToResults();
+      }, 100);
+    }
   };
 
   const handleToggleWishlist = async (eventId, e) => {
@@ -416,43 +228,11 @@ export default function App() {
     }
   };
 
-  const handleNavigate = (tab, params = {}) => {
-    if (currentUser && currentUser.role === 'ORGANIZER' && (tab === 'my-bookings' || tab === 'wishlist')) {
-      showToast('Organizers do not have customer booking pages.', 'info');
-      tab = 'home';
-    }
-    const finalTab = (tab === 'events' || tab === 'explore') ? 'home' : tab;
-    setActiveTabState(finalTab);
-    localStorage.setItem('active_nav_tab', finalTab);
-    window.location.hash = finalTab;
-
-    if (params.keyword !== undefined) {
-      const nextFilters = { ...filtersRef.current, keyword: params.keyword };
-      setFilters(nextFilters);
-      handleSearchAndFilter(nextFilters);
-    }
-    if (params.category !== undefined) {
-      const nextFilters = { ...filtersRef.current, category: params.category };
-      setFilters(nextFilters);
-      handleSearchAndFilter(nextFilters);
-    }
-    if (tab === 'checkin') setIsCheckInOpen(true);
-    if (tab === 'create-event') setIsCreateEventOpen(true);
-
-    if (tab === 'events' || tab === 'explore' || tab === 'all-events') {
-      setTimeout(() => {
-        scrollToResults();
-      }, 100);
-    }
-  };
-
-  // Interactive Crowd Vibe Handler
-  const handleSetVibe = (name, desc, color) => {
-    setVibeMode({ id: name, title: desc, color });
+  const handleSetVibe = (id, desc, color) => {
+    setVibeMode({ id, title: desc, color });
     showToast(`Crowd vibe changed to: ${desc}`, 'info');
   };
 
-  // Interactive Quick Event Creation (No Emojis)
   const handleCreatePartyQuick = (e) => {
     e.preventDefault();
     const input = document.getElementById('party-name-input');
@@ -479,16 +259,7 @@ export default function App() {
           onNavigate={handleNavigate}
           showToast={showToast}
         />
-        <div className="toast-container">
-          {toasts.map((toast) => (
-            <div key={toast.id} className={`toast toast-${toast.type}`}>
-              {toast.type === 'success' && <Check size={16} />}
-              {toast.type === 'error' && <AlertCircle size={16} />}
-              {toast.type === 'info' && <Bell size={16} />}
-              <span>{toast.message}</span>
-            </div>
-          ))}
-        </div>
+        <ToastContainer toasts={toasts} />
       </div>
     );
   }
@@ -504,24 +275,13 @@ export default function App() {
           onNavigate={handleNavigate}
           showToast={showToast}
         />
-        <div className="toast-container">
-          {toasts.map((toast) => (
-            <div key={toast.id} className={`toast toast-${toast.type}`}>
-              {toast.type === 'success' && <Check size={16} />}
-              {toast.type === 'error' && <AlertCircle size={16} />}
-              {toast.type === 'info' && <Bell size={16} />}
-              <span>{toast.message}</span>
-            </div>
-          ))}
-        </div>
+        <ToastContainer toasts={toasts} />
       </div>
     );
   }
 
   return (
     <div className="bg-buttercream text-toy-black antialiased relative selection:bg-bubble-pink selection:text-white min-h-screen overflow-x-clip font-body">
-      
-      {/* ─── WELCOME INTRO DISCOVERY PORTAL ─── */}
       {showWelcomePortal && (activeTab === 'home' || activeTab === 'explore') ? (
         <WelcomeDiscoveryPortal
           onDiscover={() => {
@@ -531,814 +291,115 @@ export default function App() {
           }}
         />
       ) : (
-      /* ─── MAIN APPLICATION SHELL ─── */
-      <div className="w-full min-h-screen flex flex-col flex-1">
-        {/* Navigation Header: Undisturbed natural placement, 100% sticky and fixed intact */}
-        <Navbar 
-          currentUser={currentUser}
-          onNavigate={handleNavigate}
-          activeTab={activeTab}
-          onLogout={handleLogout}
-          onOpenIntro={() => {
-            window.scrollTo({ top: 0, behavior: 'instant' });
-            setShowWelcomePortal(true);
-            window.location.hash = 'intro';
-          }}
-          searchKeyword={filters.keyword}
-          onSearchChange={(kw) => {
-            const nextFilters = { ...filtersRef.current, keyword: kw };
-            setFilters(nextFilters);
-            applyLiveFilter(nextFilters);
-          }}
-        />
+        <div className="w-full min-h-screen flex flex-col flex-1">
+          <Navbar
+            currentUser={currentUser}
+            onNavigate={handleNavigate}
+            activeTab={activeTab}
+            onLogout={handleLogout}
+            onOpenIntro={() => {
+              window.scrollTo({ top: 0, behavior: 'instant' });
+              setShowWelcomePortal(true);
+              window.location.hash = 'intro';
+            }}
+            searchKeyword={filters.keyword}
+            onSearchChange={(kw) => {
+              const nextFilters = { ...filtersRef.current, keyword: kw };
+              setFilters(nextFilters);
+              applyLiveFilter(nextFilters);
+            }}
+          />
 
-      {activeTab === 'admin' ? (
-        <AdminDashboard showToast={showToast} />
-      ) : activeTab === 'profile' ? (
-        <ProfileDashboard 
-          currentUser={currentUser} 
-          onNavigate={handleNavigate} 
-          showToast={showToast}
-          onUpdateUser={(updated) => setCurrentUser(updated)}
-          onLogout={handleLogout}
-        />
-      ) : activeTab === 'my-bookings' ? (
-        <MyBookings currentUser={currentUser} showToast={showToast} />
-      ) : activeTab === 'wishlist' ? (
-        <Wishlist currentUser={currentUser} onSelectEvent={openBookingModal} showToast={showToast} />
-      ) : (
-        <main className="w-full relative z-10 pt-4 sm:pt-6 pb-32 sm:pb-36 min-w-0">
-          
-          {/* ══════════════════════════════════════════════════════════════
-              HERO SECTION: Candy-Dopamine Neo-Memphis Playground
-              ══════════════════════════════════════════════════════════════ */}
-          <section className="max-w-6xl mx-auto px-4 sm:px-8 pt-2 sm:pt-4 pb-8 sm:pb-12 min-w-0">
-            
-            {/* Real-time Ticket Counter Dopamine Badge (Hidden from user until instructed to show) */}
-            {SHOW_REALTIME_TICKET_COUNTER && (
-              <div className="flex justify-center mb-6">
-                <div 
-                  className="inline-flex items-center gap-2.5 px-4 sm:px-5 py-2 rounded-full bg-sun-yellow border-[2.5px] border-toy-black shadow-toy select-none transition-all hover:scale-105"
-                  title="Real-time ticket counter synced live with EventHub Box Office"
-                >
-                  {/* Live pulsing emerald beacon */}
-                  <span className="relative flex h-2.5 w-2.5 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600 border border-toy-black"></span>
-                  </span>
-                  
-                  <Ticket className="w-4 h-4 text-toy-black shrink-0" />
-                  
-                  <span className="font-display font-black text-xs sm:text-sm uppercase tracking-wider text-toy-black">
-                    {totalTicketsBooked !== null
-                      ? `${Number(totalTicketsBooked).toLocaleString()} ${totalTicketsBooked === 1 ? 'TICKET' : 'TICKETS'} BOOKED THROUGH OUR WEBSITE`
-                      : 'SYNCING LIVE TICKETS...'}
-                  </span>
-                  
-                  <span className="bg-bubble-pink text-white text-[10px] font-black px-2.5 py-0.5 rounded-full border border-toy-black uppercase tracking-wider">
-                    REAL-TIME
-                  </span>
-                </div>
-              </div>
-            )}
+          {activeTab === 'admin' ? (
+            <AdminDashboard showToast={showToast} />
+          ) : activeTab === 'profile' ? (
+            <ProfileDashboard
+              currentUser={currentUser}
+              onNavigate={handleNavigate}
+              showToast={showToast}
+              onUpdateUser={(updated) => setCurrentUser(updated)}
+              onLogout={handleLogout}
+            />
+          ) : activeTab === 'my-bookings' ? (
+            <MyBookings currentUser={currentUser} showToast={showToast} />
+          ) : activeTab === 'wishlist' ? (
+            <Wishlist currentUser={currentUser} onSelectEvent={openBookingModal} showToast={showToast} />
+          ) : (
+            <main className="w-full relative z-10 pt-4 sm:pt-6 pb-32 sm:pb-36 min-w-0">
+              <HeroSection
+                showRealtimeCounter={SHOW_REALTIME_TICKET_COUNTER}
+                totalTicketsBooked={totalTicketsBooked}
+                keyword={filters.keyword}
+                onKeywordChange={(kw) => {
+                  const nextFilters = { ...filters, keyword: kw };
+                  setFilters(nextFilters);
+                  applyLiveFilter(nextFilters);
+                }}
+                onSearchSubmit={() => {
+                  handleSearchAndFilter();
+                  scrollToResults();
+                }}
+                featuredEvent={popularEvents[0] || events[1] || events[0] || mockEvents[1]}
+                onOpenBookingModal={openBookingModal}
+              />
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center min-w-0">
-              
-              {/* Hero Text & Quick Action */}
-              <div className="lg:col-span-7 flex flex-col items-start text-left min-w-0 w-full">
-                <h1 className="font-display font-black text-2xl xs:text-3xl sm:text-5xl md:text-6xl lg:text-7xl leading-[1.08] tracking-tight text-toy-black mb-6 sm:mb-7">
-                  YOUR LIVE EVENT <br className="hidden sm:inline"/>
-                  <span className="inline-block relative my-1 sm:my-0">
-                    <span className="relative z-10 text-white drop-shadow-[2px_2px_0px_#1E1B2E] sm:drop-shadow-[4px_4px_0px_#1E1B2E] px-2 py-0.5 bg-candy-purple rounded-xl sm:rounded-2xl border-2 sm:border-[3px] border-toy-black rotate-[-2deg] inline-block mr-1.5 sm:mr-2 whitespace-nowrap">PASS JUST</span>
-                  </span>
-                  <span className="text-bubble-pink underline decoration-wavy decoration-sun-yellow decoration-[4px] sm:decoration-[6px] whitespace-nowrap">LEVELED UP!</span>
-                </h1>
-
-                <p className="font-body font-semibold text-sm sm:text-xl text-toy-black/80 max-w-xl mb-5 sm:mb-7 leading-relaxed bg-white/70 backdrop-blur-sm p-3.5 sm:p-4 rounded-2xl border-2 border-toy-black/20 shadow-sm">
-                  The joyful real-time live event & cinema ticketing playground! Reserve favorite seats on interactive auditorium maps, claim instant cryptographic QR passes, and enjoy seamless instant UPI & Rupee checkout.
-                </p>
-
-                {/* Interactive Ticket Search Box */}
-                <form 
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleSearchAndFilter();
-                    scrollToResults();
-                  }}
-                  className="w-full max-w-lg bg-white rounded-blob p-2.5 sm:p-3 border-[3px] border-toy-black shadow-toy-lg flex flex-col sm:flex-row items-center gap-2 mb-6 hover:shadow-pop-purple transition-all duration-300"
-                >
-                  <div className="flex items-center gap-2.5 px-3 py-1 flex-1 w-full">
-                    <Search className="w-5 h-5 text-toy-black/50 shrink-0 stroke-[2.5]" />
-                    <input 
-                      id="hero-phone-input"
-                      type="text"
-                      placeholder="Search concerts, IMAX premieres, tech summits..." 
-                      value={filters.keyword}
-                      onChange={(e) => {
-                        const kw = e.target.value;
-                        setFilters((prev) => ({ ...prev, keyword: kw }));
-                        applyLiveFilter({ ...filters, keyword: kw });
-                      }}
-                      className="w-full font-body font-bold text-toy-black placeholder:text-toy-black/40 bg-transparent border-none focus:outline-none focus:ring-0 text-base"
-                    />
-                  </div>
-                  <button 
-                    type="submit"
-                    className="w-full sm:w-auto px-6 py-3 rounded-full bg-bubble-pink text-white font-display font-black text-base border-2 border-toy-black shadow-toy hover:bg-[#ff2a73] hover:-translate-y-0.5 active:translate-y-0.5 transition-all flex items-center justify-center whitespace-nowrap cursor-pointer"
-                  >
-                    <span>Find Tickets</span>
-                  </button>
-                </form>
+              {/* Wavy Neo-Memphis Section Divider 1 */}
+              <div className="w-full overflow-hidden leading-none -mb-1">
+                <svg className="relative block w-full h-12 sm:h-16 text-white fill-current" preserveAspectRatio="none" viewBox="0 0 1200 120">
+                  <path d="M0,0 C150,90 350,-40 500,60 C650,160 900,10 1200,40 L1200,120 L0,120 Z"></path>
+                </svg>
               </div>
 
-              {/* Hero Right Column: Squishy 3D Neo-Memphis Featured Event Card (Exact morph destination) */}
-              <div className="lg:col-span-5 relative w-full flex justify-center min-w-0">
-                <div className="relative w-full max-w-sm sm:max-w-md">
-                  {/* Backing pastel shadow block strictly matching card width */}
-                  <div className="absolute inset-0 bg-sky-azure rounded-[28px] sm:rounded-[36px] border-[3px] sm:border-[3.5px] border-toy-black transform rotate-1.5 sm:rotate-3 translate-x-1 sm:translate-x-2 translate-y-1.5 sm:translate-y-3 pointer-events-none"></div>
-                  
-                  {/* Main Card Container */}
-                  <div className="relative w-full bg-white rounded-[28px] sm:rounded-[32px] border-[3px] sm:border-[3.5px] border-toy-black p-3.5 sm:p-5 shadow-toy-xl flex flex-col gap-3.5 sm:gap-4">
-                    
-                    {/* Event Visual Container with Sticker Pins */}
-                    <div className="relative w-full h-48 sm:h-56 rounded-2xl border-[2.5px] border-toy-black overflow-hidden bg-candy-purple/10">
-                      <img 
-                        src="/images/events/cyberpunk-imax.jpg" 
-                        alt="Cyberpunk 2099 IMAX Premiere" 
-                        className="w-full h-full object-cover" 
-                      />
-                      
-                      {/* Floating Pill Tags */}
-                      <div className="absolute top-2.5 sm:top-3 left-2.5 sm:left-3 flex gap-1.5">
-                        <span className="bg-sun-yellow text-toy-black text-[10px] sm:text-xs font-display font-black px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border-2 border-toy-black shadow-[2px_2px_0px_#1E1B2E] flex items-center gap-1.5">
-                          <Film size={12} className="text-toy-black" />
-                          <span>IMAX 3D PREMIERE</span>
-                        </span>
-                      </div>
+              <CreatorArcadeBar onQuickCreate={handleCreatePartyQuick} />
 
-                      {/* Bespoke Custom Popcorn Bucket Sticker (Inside Image frame: Zero text overlap) */}
-                      <div className="absolute top-2.5 sm:top-3 right-2.5 sm:right-3 w-10 h-10 sm:w-12 sm:h-12 bg-white/95 backdrop-blur-xs rounded-2xl border-2 border-toy-black shadow-toy flex items-center justify-center rotate-6 select-none p-1 hover:scale-110 transition-transform">
-                        <PopcornBucketSticker size={26} />
-                      </div>
-                    </div>
-
-                    {/* Card Headline & Details */}
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="inline-flex items-center gap-1.5 bg-lilac-wash px-2.5 py-1 rounded-full border border-toy-black min-w-0">
-                          <MapPin size={12} className="text-candy-purple shrink-0" />
-                          <span className="font-display font-extrabold text-xs text-toy-black truncate max-w-[130px] sm:max-w-[180px]">
-                            PVR INOX Laser IMAX Dome
-                          </span>
-                        </div>
-                        <span className="font-display font-black text-xs text-candy-purple uppercase tracking-wider shrink-0">Mumbai, MH</span>
-                      </div>
-
-                      <h2 className="font-display font-black text-lg sm:text-xl leading-snug text-toy-black mt-1">
-                        Cyberpunk 2099: Midnight IMAX 3D Premiere
-                      </h2>
-
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-toy-black/70 font-body font-bold text-xs">
-                        <span className="flex items-center gap-1 shrink-0">
-                          <Calendar size={12} className="text-toy-black/60 shrink-0" /> Friday, Oct 24
-                        </span>
-                        <span className="text-toy-black/40 hidden xs:inline">•</span>
-                        <span className="flex items-center gap-1 shrink-0">
-                          <Clock size={12} className="text-toy-black/60 shrink-0" /> 9:00 PM IST
-                        </span>
-                        <span className="text-toy-black/40 hidden xs:inline">•</span>
-                        <span className="text-bubble-pink font-extrabold shrink-0">162 min</span>
-                      </div>
-                    </div>
-
-                  {/* Interactive Showtime Selection Pills */}
-                  <div className="bg-buttercream p-2.5 rounded-2xl border-2 border-toy-black">
-                    <div className="flex items-center justify-between text-xs font-display font-black text-toy-black mb-2 px-1">
-                      <span>SELECT SHOWTIME</span>
-                      <span className="text-bubble-pink">90 Seats Available</span>
-                    </div>
-                    <div className="grid grid-cols-2 xs:grid-cols-4 gap-1.5">
-                      {['11:30 AM', '02:45 PM', '06:15 PM', '09:45 PM'].map((st) => (
-                        <button 
-                          key={st}
-                          type="button"
-                          onClick={() => openBookingModal(popularEvents[0] || events[1] || events[0] || mockEvents[1], st)}
-                          className="py-1.5 px-1 rounded-xl font-display font-bold text-xs border-2 border-toy-black bg-white hover:bg-sun-yellow hover:scale-105 active:scale-95 transition-all text-center cursor-pointer shadow-[2px_2px_0px_#1E1B2E]"
-                        >
-                          {st}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Main Action Button */}
-                  <button 
-                    type="button"
-                    onClick={() => openBookingModal(popularEvents[0] || events[1] || events[0] || mockEvents[1])}
-                    className="w-full py-3 rounded-full bg-sun-yellow hover:bg-[#ffe142] text-toy-black font-display font-black text-sm uppercase tracking-wider border-2 border-toy-black shadow-toy hover:-translate-y-0.5 active:translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Ticket size={16} />
-                    <span>SELECT SEATS & BOOK TICKETS</span>
-                  </button>
-
-                </div>
-              </div>
-            </div>
-
-          </div>
-        </section>
-
-          {/* ══════════════════════════════════════════════════════════════
-              WAVY NEO-MEMPHIS SECTION DIVIDER 1
-              ══════════════════════════════════════════════════════════════ */}
-          <div className="w-full overflow-hidden leading-none -mb-1">
-            <svg className="relative block w-full h-12 sm:h-16 text-white fill-current" preserveAspectRatio="none" viewBox="0 0 1200 120">
-              <path d="M0,0 C150,90 350,-40 500,60 C650,160 900,10 1200,40 L1200,120 L0,120 Z"></path>
-            </svg>
-          </div>
-
-          {/* ══════════════════════════════════════════════════════════════
-              QUICK CREATOR ARCADE BAR (ZERO EMOJIS, HIGH-LEVEL DESIGN)
-              ══════════════════════════════════════════════════════════════ */}
-          <section className="w-full bg-white py-10 border-y-[3.5px] border-toy-black relative" id="creator-box">
-            <div className="max-w-6xl mx-auto px-4 sm:px-8">
-              <div className="bg-buttercream rounded-[30px] border-[3px] border-toy-black p-6 sm:p-8 shadow-toy-lg flex flex-col lg:flex-row items-center justify-between gap-6 relative overflow-hidden">
-                
-                {/* Decorative Background Shape */}
-                <div className="absolute -right-8 -bottom-8 w-36 h-36 rounded-full bg-sun-yellow/40 border-2 border-toy-black -z-0 pointer-events-none"></div>
-                
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-4 relative z-10">
-                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-bubble-pink text-white border-[2.5px] border-toy-black shadow-toy flex items-center justify-center shrink-0 rotate-[-4deg] p-1">
-                    <CircusTentSticker size={40} />
-                  </div>
-                  <div>
-                    <div className="inline-flex items-center gap-1.5 text-xs font-display font-black uppercase text-candy-purple tracking-wider">
-                      <span>Fast Box Office Launch</span>
-                      <span className="bg-sun-yellow px-2 py-0.5 rounded-full border border-toy-black text-toy-black">60 SECONDS</span>
-                    </div>
-                    <h3 className="font-display font-black text-xl sm:text-3xl text-toy-black">
-                      Launch Your Event Box Office in Seconds!
-                    </h3>
-                    <p className="font-body font-semibold text-xs sm:text-sm text-toy-black/70">
-                      Concert promoters, theater hosts, cinema curators — set up real-time seating and sell passes instantly.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Quick Event Create Form (No Emojis) */}
-                <form 
-                  onSubmit={handleCreatePartyQuick}
-                  className="w-full lg:w-auto flex-1 max-w-lg flex flex-col sm:flex-row items-stretch gap-2.5 relative z-10"
-                >
-                  <div className="relative flex-1 bg-white rounded-full border-2 border-toy-black px-4 sm:px-5 py-2.5 sm:py-3 flex items-center shadow-inner">
-                    <input 
-                      id="party-name-input"
-                      type="text" 
-                      placeholder="e.g. Electric Symphony World Tour 2026..." 
-                      required 
-                      className="w-full font-body font-bold text-toy-black placeholder:text-toy-black/40 bg-transparent border-none focus:outline-none focus:ring-0 text-sm"
-                    />
-                  </div>
-                  <button 
-                    type="submit"
-                    className="px-6 sm:px-7 py-2.5 sm:py-3 rounded-full bg-sun-yellow hover:bg-[#ffe142] text-toy-black font-display font-black text-sm uppercase tracking-wide border-2 border-toy-black shadow-toy hover:-translate-y-0.5 active:translate-y-0.5 transition-all whitespace-nowrap flex items-center justify-center cursor-pointer"
-                  >
-                    <span>Create Event</span>
-                  </button>
-                </form>
-
-              </div>
-            </div>
-          </section>
-
-          {/* ══════════════════════════════════════════════════════════════
-              WAVY NEO-MEMPHIS SECTION DIVIDER 2
-              ══════════════════════════════════════════════════════════════ */}
-          <div className="w-full overflow-hidden leading-none -mt-1 mb-6 rotate-180">
-            <svg className="relative block w-full h-10 sm:h-14 text-white fill-current" preserveAspectRatio="none" viewBox="0 0 1200 120">
-              <path d="M0,0 C150,90 350,-40 500,60 C650,160 900,10 1200,40 L1200,120 L0,120 Z"></path>
-            </svg>
-          </div>
-
-          {/* ══════════════════════════════════════════════════════════════
-              TOYBOX FEATURE CLUSTER: 4 Bubbly Bento Candy Cards
-              ══════════════════════════════════════════════════════════════ */}
-          <section className="max-w-6xl mx-auto px-4 sm:px-8 py-8" id="tools">
-            <div className="text-center max-w-2xl mx-auto mb-12">
-              <h2 className="font-display font-black text-3xl sm:text-5xl text-toy-black tracking-tight">
-                Everything You Need For Seamless Live Ticketing
-              </h2>
-              <p className="font-body font-semibold text-toy-black/75 mt-2 text-base sm:text-lg">
-                Toss clunky legacy ticketing portals in the bin. Here are your toybox tools for unforgettable concerts, cinema, and live summits.
-              </p>
-            </div>
-
-            {/* 4 Staggered Bubbly Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-              
-              {/* Tool 1: Interactive Seat Map */}
-              <div className="min-w-0 w-full bg-white rounded-[28px] border-[3px] border-toy-black p-5 sm:p-6 shadow-toy flex flex-col hover:shadow-pop-pink hover:-translate-y-1 transition-all duration-300">
-                <div className="w-14 h-14 rounded-2xl bg-bubble-pink/20 border-2 border-toy-black flex items-center justify-center mb-4 shadow-[2px_2px_0px_#1E1B2E]">
-                  <CinemaSeatSticker size={36} />
-                </div>
-                <h3 className="font-display font-black text-lg sm:text-xl text-toy-black mt-1 mb-2">Live Canvas Seat Map</h3>
-                <p className="font-body font-semibold text-xs sm:text-sm text-toy-black/70 leading-relaxed">
-                  Pick exact VIP front-row, orchestra center, or balcony seats in real-time with an automatic 10-minute cart lock.
-                </p>
+              {/* Wavy Neo-Memphis Section Divider 2 */}
+              <div className="w-full overflow-hidden leading-none -mt-1 mb-6 rotate-180">
+                <svg className="relative block w-full h-10 sm:h-14 text-white fill-current" preserveAspectRatio="none" viewBox="0 0 1200 120">
+                  <path d="M0,0 C150,90 350,-40 500,60 C650,160 900,10 1200,40 L1200,120 L0,120 Z"></path>
+                </svg>
               </div>
 
-              {/* Tool 2: Cryptographic QR Gate Pass */}
-              <div className="min-w-0 w-full bg-white rounded-[28px] border-[3px] border-toy-black p-5 sm:p-6 shadow-toy flex flex-col hover:shadow-pop-purple hover:-translate-y-1 transition-all duration-300">
-                <div className="w-14 h-14 rounded-2xl bg-candy-purple/20 border-2 border-toy-black flex items-center justify-center mb-4 shadow-[2px_2px_0px_#1E1B2E]">
-                  <SecurityShieldSticker size={36} />
-                </div>
-                <h3 className="font-display font-black text-lg sm:text-xl text-toy-black mt-1 mb-2">Cryptographic QR Passes</h3>
-                <p className="font-body font-semibold text-xs sm:text-sm text-toy-black/70 leading-relaxed">
-                  Tamper-proof digital tickets with instant organizer gate scanner validation. Apple Wallet ready with zero duplicate entries.
-                </p>
-              </div>
+              <ToyboxFeaturesSection vibeMode={vibeMode} onSetVibe={handleSetVibe} />
 
-              {/* Tool 3: Instant UPI & Rupee Checkout */}
-              <div className="min-w-0 w-full bg-white rounded-[28px] border-[3px] border-toy-black p-5 sm:p-6 shadow-toy flex flex-col hover:shadow-pop-mint hover:-translate-y-1 transition-all duration-300">
-                <div className="w-14 h-14 rounded-2xl bg-mint-pop/30 border-2 border-toy-black flex items-center justify-center mb-4 shadow-[2px_2px_0px_#1E1B2E]">
-                  <PaymentCardSticker size={36} />
-                </div>
-                <h3 className="font-display font-black text-lg sm:text-xl text-toy-black mt-1 mb-2">Instant UPI & Rupee Checkout</h3>
-                <p className="font-body font-semibold text-xs sm:text-sm text-toy-black/70 leading-relaxed">
-                  Seamless domestic settlement in Indian Rupees (₹). Pay with UPI QR, Google Pay, PhonePe, Paytm, Net Banking, or RuPay with zero hidden fees.
-                </p>
-              </div>
+              <ExploreCatalogSection
+                catalogRef={catalogRef}
+                filters={filters}
+                setFilters={setFilters}
+                categories={categories}
+                categoryCounts={categoryCounts}
+                hasActiveFilters={hasActiveFilters}
+                applyLiveFilter={applyLiveFilter}
+                onSearchAndFilter={handleSearchAndFilter}
+                onClearSearch={handleClearSearch}
+                loading={loading}
+                events={events}
+                currentUser={currentUser}
+                onOpenBookingModal={openBookingModal}
+                onToggleWishlist={handleToggleWishlist}
+                onJoinWaitlist={handleJoinWaitlist}
+                onDeleteEvent={handleDeleteEvent}
+                showToast={showToast}
+              />
 
-              {/* Tool 4: Waitlist Auto-Promotion */}
-              <div className="min-w-0 w-full bg-white rounded-[28px] border-[3px] border-toy-black p-5 sm:p-6 shadow-toy flex flex-col hover:shadow-pop-azure hover:-translate-y-1 transition-all duration-300" id="photo-booth">
-                <div className="w-14 h-14 rounded-2xl bg-sky-azure/30 border-2 border-toy-black flex items-center justify-center mb-4 shadow-[2px_2px_0px_#1E1B2E]">
-                  <HourglassWaitlistSticker size={36} />
-                </div>
-                <h3 className="font-display font-black text-lg sm:text-xl text-toy-black mt-1 mb-2">Waitlist Auto-Promotion</h3>
-                <p className="font-body font-semibold text-xs sm:text-sm text-toy-black/70 leading-relaxed">
-                  Sold-out shows? Join the automated waitlist queue. When an attendee cancels, waitlisted fans are automatically promoted into open seats!
-                </p>
-              </div>
+              <EventHubArcadeRunner />
+            </main>
+          )}
 
-            </div>
-
-            {/* INTERACTIVE EVENT CROWD VIBE METER WIDGET */}
-            <div className="mt-8 sm:mt-10 bg-white rounded-blob border-[3px] border-toy-black p-5 sm:p-8 shadow-toy-lg flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 sm:gap-6">
-              <div className="flex items-center gap-3 sm:gap-4">
-                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-sun-yellow border-2 border-toy-black shadow-toy flex items-center justify-center shrink-0">
-                  <ThermometerVibeSticker size={34} />
-                </div>
-                <div>
-                  <h4 className="font-display font-black text-xl sm:text-2xl text-toy-black">
-                    Interactive Crowd Vibe Meter
-                  </h4>
-                  <p className="font-body font-semibold text-xs sm:text-sm text-toy-black/70">
-                    Dial the venue crowd energy from "Acoustic & Cozy" to "Intergalactic Arena Euphoria"!
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-start sm:justify-start lg:justify-end gap-1.5 sm:gap-2 w-full lg:w-auto">
-                <button 
-                  type="button"
-                  onClick={() => handleSetVibe('chill', 'Low-Fi Acoustic & Unplugged', '#00D2FF')}
-                  className={`vibe-btn px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border-2 border-toy-black font-display font-black text-[11px] sm:text-xs hover:scale-105 active:scale-95 transition-all cursor-pointer ${
-                    vibeMode.id === 'chill' ? 'bg-sky-azure text-toy-black shadow-toy' : 'bg-buttercream'
-                  }`}
-                >
-                  Acoustic
-                </button>
-
-                <button 
-                  type="button"
-                  onClick={() => handleSetVibe('dinner', 'Broadway Musical & Intimate Jazz', '#FF7E67')}
-                  className={`vibe-btn px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border-2 border-toy-black font-display font-black text-[11px] sm:text-xs hover:scale-105 active:scale-95 transition-all cursor-pointer ${
-                    vibeMode.id === 'dinner' ? 'bg-coral-peach text-white shadow-toy' : 'bg-buttercream'
-                  }`}
-                >
-                  Jazz & Theater
-                </button>
-
-                <button 
-                  type="button"
-                  onClick={() => handleSetVibe('disco', 'Retro Synth & Electric Disco', '#8B5CF6')}
-                  className={`vibe-btn px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border-2 border-toy-black font-display font-black text-[11px] sm:text-xs hover:scale-105 active:scale-95 transition-all cursor-pointer ${
-                    vibeMode.id === 'disco' ? 'bg-candy-purple text-white shadow-toy' : 'bg-buttercream'
-                  }`}
-                >
-                  Indie & Synth
-                </button>
-
-                <button 
-                  type="button"
-                  onClick={() => handleSetVibe('feral', '140BPM Sold-Out Arena Rave!', '#FF4081')}
-                  className={`vibe-btn px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border-2 border-toy-black font-display font-black text-[11px] sm:text-xs hover:scale-105 active:scale-95 transition-all cursor-pointer ${
-                    vibeMode.id === 'feral' ? 'bg-bubble-pink text-white shadow-toy' : 'bg-buttercream'
-                  }`}
-                >
-                  Stadium Anthem!
-                </button>
-              </div>
-            </div>
-
-          </section>
-
-          {/* ══════════════════════════════════════════════════════════════
-              EXPLORE SECTION: Candy Filter Chips & Trending Event Cards
-              ══════════════════════════════════════════════════════════════ */}
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12" id="explore" ref={catalogRef}>
-            
-            {/* Section Top Nav */}
-            <div className="mb-6">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sun-yellow border-2 border-toy-black text-xs font-display font-black text-toy-black uppercase tracking-wider mb-2 shadow-sm">
-                <span>Live Box Office Radar</span>
-              </div>
-              <h2 className="font-display font-black text-3xl sm:text-5xl text-toy-black tracking-tight">
-                Trending Live Events & Screenings
-              </h2>
-            </div>
-
-            {/* Real Search & Category Filter Bar */}
-            <div className="bg-white p-4 sm:p-5 rounded-[28px] border-[3px] border-toy-black shadow-toy mb-8">
-              <form 
-                onSubmit={(e) => { e.preventDefault(); handleSearchAndFilter(); }} 
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center"
-              >
-                {/* Keyword */}
-                <div className="bg-buttercream border-2 border-toy-black rounded-full px-4 py-2 flex flex-col justify-between">
-                  <label htmlFor="search-keyword" className="text-[10px] uppercase font-black text-toy-black/70">
-                    EVENT / ARTIST / MOVIE
-                  </label>
-                  <input 
-                    id="search-keyword"
-                    type="text" 
-                    placeholder="e.g. Cyberpunk, IMAX, Symphony..." 
-                    value={filters.keyword}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setFilters({ ...filters, keyword: val });
-                      applyLiveFilter({ ...filters, keyword: val });
-                    }}
-                    className="bg-transparent text-sm font-bold text-toy-black placeholder:text-toy-black/40 focus:outline-none w-full border-none p-0" 
-                  />
-                </div>
-
-                {/* Category Dropdown */}
-                <div className="bg-buttercream border-2 border-toy-black rounded-full px-4 py-2 flex flex-col justify-between relative">
-                  <label htmlFor="search-category" className="text-[10px] uppercase font-black text-toy-black/70">
-                    CATEGORY
-                  </label>
-                  <select 
-                    id="search-category"
-                    style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none' }}
-                    value={filters.category}
-                    onChange={(e) => {
-                      const cat = e.target.value;
-                      const nextFilters = { ...filters, category: cat };
-                      setFilters(nextFilters);
-                      handleSearchAndFilter(nextFilters);
-                    }}
-                    className="no-native-chevron bg-transparent text-sm font-bold text-toy-black focus:outline-none w-full cursor-pointer appearance-none border-none p-0 pr-6"
-                  >
-                    <option value="" className="bg-white text-toy-black">ALL EVENTS & SHOWS</option>
-                    <option value="CINEMA" className="bg-white text-toy-black">CINEMA & IMAX SCREENINGS</option>
-                    <option value="MUSIC" className="bg-white text-toy-black">LIVE CONCERTS & FESTIVALS</option>
-                    <option value="THEATER" className="bg-white text-toy-black">THEATER & BROADWAY</option>
-                    <option value="TECH" className="bg-white text-toy-black">TECH SUMMITS & HACKATHONS</option>
-                    <option value="SPORTS" className="bg-white text-toy-black">SPORTS & ARENA RACING</option>
-                  </select>
-                  <span className="material-symbols-outlined text-toy-black pointer-events-none absolute right-3 bottom-2 text-sm font-black">arrow_drop_down</span>
-                </div>
-
-                {/* City */}
-                <div className="bg-buttercream border-2 border-toy-black rounded-full px-4 py-2 flex flex-col justify-between">
-                  <label htmlFor="search-city" className="text-[10px] uppercase font-black text-toy-black/70">
-                    CITY / VENUE
-                  </label>
-                  <input 
-                    id="search-city"
-                    type="text" 
-                    placeholder="e.g. Mumbai, Bengaluru, Delhi NCR, Goa..." 
-                    value={filters.city}
-                    onChange={(e) => setFilters({ ...filters, city: e.target.value })}
-                    className="bg-transparent text-sm font-bold text-toy-black placeholder:text-toy-black/40 focus:outline-none w-full border-none p-0" 
-                  />
-                </div>
-
-                {/* Action Buttons */}
-                <div className="col-span-1 sm:col-span-2 lg:col-span-1 flex gap-2">
-                  <button 
-                    type="submit"
-                    className="flex-1 h-[48px] bg-sun-yellow hover:bg-[#ffe142] text-toy-black border-2 border-toy-black shadow-toy rounded-full flex items-center justify-center gap-2 text-xs font-display font-black uppercase transition-all cursor-pointer"
-                  >
-                    <span>SEARCH EVENTS</span>
-                    <Search size={15} />
-                  </button>
-                  {hasActiveFilters(filters) && (
-                    <button 
-                      type="button"
-                      onClick={handleClearSearch}
-                      className="w-[48px] h-[48px] bg-white hover:bg-buttercream text-toy-black border-2 border-toy-black rounded-full flex items-center justify-center cursor-pointer transition-colors shadow-toy"
-                      title="Clear filters"
-                    >
-                      <RotateCcw size={15} />
-                    </button>
-                  )}
-                </div>
-              </form>
-
-              {/* Instant Category Filter Pills Strip */}
-              <div className="mt-3.5 pt-3.5 border-t-2 border-dashed border-toy-black/15 flex flex-wrap items-center gap-2">
-                <span className="text-[10px] uppercase font-display font-black text-toy-black/60 tracking-wider mr-1">
-                  CATEGORIES:
-                </span>
-                {categories.map((cat) => {
-                  const isActive = (filters.category || '') === cat.id;
-                  const count = categoryCounts[cat.key] ?? 0;
-                  const Icon = cat.icon;
-                  return (
-                    <button
-                      key={cat.key}
-                      type="button"
-                      onClick={() => {
-                        const nextFilters = { ...filters, category: cat.id };
-                        setFilters(nextFilters);
-                        handleSearchAndFilter(nextFilters);
-                      }}
-                      className={`px-3 py-1.5 rounded-full font-display font-black text-xs border-2 border-toy-black transition-all cursor-pointer flex items-center gap-1.5 ${
-                        isActive
-                          ? 'bg-candy-purple text-white shadow-toy scale-105'
-                          : 'bg-buttercream hover:bg-white text-toy-black hover:-translate-y-0.5 active:translate-y-0.5 shadow-[1.5px_1.5px_0px_#1E1B2E]'
-                      }`}
-                    >
-                      {Icon && <Icon size={13} className={isActive ? 'text-sun-yellow' : 'text-candy-purple'} />}
-                      <span>{cat.label}</span>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full border border-toy-black font-black ${
-                        isActive ? 'bg-sun-yellow text-toy-black' : 'bg-white text-toy-black'
-                      }`}>
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* ══════════════════════════════════════════════════════════════
-                EDITORIAL BENTO SHOWCASE — Headliner Spotlight + Modern Passes
-                ══════════════════════════════════════════════════════════════ */}
-            {loading ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
-                {[1, 2, 3, 4].map((i) => (
-                  <EventCardSkeleton key={i} />
-                ))}
-              </div>
-            ) : events.length === 0 ? (
-              <div className="bg-white border-[3px] border-toy-black rounded-[32px] p-6 sm:p-10 text-center text-toy-black shadow-toy-lg">
-                <div className="flex justify-center mb-3">
-                  <TicketSticker size={52} />
-                </div>
-                <h3 className="font-display font-black text-2xl sm:text-3xl mb-2">No Events Discovered Yet</h3>
-                <p className="text-sm font-semibold text-toy-black/70 mb-6 max-w-sm mx-auto">
-                  No live events matched your criteria. Try adjusting your keyword or city filter!
-                </p>
-                <button 
-                  type="button"
-                  onClick={handleClearSearch} 
-                  className="px-6 py-2.5 rounded-full bg-sun-yellow text-toy-black border-2 border-toy-black shadow-toy font-display font-black text-xs uppercase hover:bg-[#ffe142] transition-colors cursor-pointer"
-                >
-                  Reset Filters
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-6" id="parties-container">
-                {/* 1. Hero Headliner Spotlight Card */}
-                {events[0] && (
-                  <BentoSpotlightPass 
-                    event={events[0]}
-                    currentUser={currentUser}
-                    onBook={(st) => openBookingModal(events[0], st)}
-                    onWishlist={(e) => handleToggleWishlist(events[0].id, e)}
-                    onWaitlist={(e) => handleJoinWaitlist(events[0].id, e)}
-                    onDelete={(e) => handleDeleteEvent(events[0].id, events[0].name, e)}
-                  />
-                )}
-
-                {/* 2. Paired Modern Landscape Ticket Passes */}
-                {events.length > 1 && (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
-                    {events.slice(1).map((event, idx) => (
-                      <ModernLandscapeTicketPass 
-                        key={event.id}
-                        event={event}
-                        index={idx + 1}
-                        currentUser={currentUser}
-                        onBook={(st) => openBookingModal(event, st)}
-                        onWishlist={(e) => handleToggleWishlist(event.id, e)}
-                        onWaitlist={(e) => handleJoinWaitlist(event.id, e)}
-                        onDelete={(e) => handleDeleteEvent(event.id, event.name, e)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ══════════════════════════════════════════════════════════════
-                NEO-MEMPHIS LIVE CITY RADAR & LOCATION HUB
-                ══════════════════════════════════════════════════════════════ */}
-            <div className="mt-8 sm:mt-10 bg-lilac-wash rounded-3xl border-[3px] border-toy-black p-4 sm:p-6 md:p-7 shadow-toy flex flex-col gap-4 sm:gap-5 min-w-0">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 min-w-0">
-                {/* Left: Custom Design Asset & Context Heading */}
-                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                  <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl bg-white border-2 sm:border-[2.5px] border-toy-black shadow-toy flex items-center justify-center shrink-0 p-1.5 hover:rotate-3 transition-transform">
-                    <CityLocationSticker size={48} className="w-full h-full" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-mint-pop border border-toy-black text-[10px] font-display font-black uppercase text-toy-black shadow-[1.5px_1.5px_0px_#1E1B2E]">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse border border-toy-black"></span>
-                        PAN-INDIA RADAR ACTIVE
-                      </span>
-                      {filters.city && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sun-yellow border border-toy-black text-[10px] font-display font-black uppercase text-toy-black shadow-[1.5px_1.5px_0px_#1E1B2E]">
-                          CITY: {filters.city}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const nextFilters = { ...filters, city: '' };
-                              setFilters(nextFilters);
-                              handleSearchAndFilter(nextFilters);
-                              showToast('Showing all cities across India!', 'info');
-                            }}
-                            className="ml-1 hover:text-bubble-pink cursor-pointer font-black"
-                            title="Clear city filter"
-                          >
-                            ✕
-                          </button>
-                        </span>
-                      )}
-                    </div>
-                    <h4 className="font-display font-black text-lg sm:text-2xl text-toy-black tracking-tight leading-snug">
-                      Looking for live shows in your city?
-                    </h4>
-                  </div>
-                </div>
-
-                {/* Right: Reset Action (compact) */}
-                {filters.city && (
-                  <button 
-                    type="button"
-                    onClick={() => {
-                      const nextFilters = { ...filters, city: '' };
-                      setFilters(nextFilters);
-                      handleSearchAndFilter(nextFilters);
-                      showToast('Showing events across all Indian cities!', 'info');
-                    }}
-                    className="self-start sm:self-center px-3.5 py-1.5 rounded-full font-display font-black text-xs uppercase tracking-wider border-2 border-toy-black bg-white hover:bg-buttercream text-toy-black shadow-toy transition-all whitespace-nowrap cursor-pointer hover:-translate-y-0.5 active:translate-y-0.5"
-                  >
-                    View All Cities ➔
-                  </button>
-                )}
-              </div>
-
-              <p className="font-body font-semibold text-xs sm:text-sm text-toy-black/75 -mt-1 max-w-2xl leading-relaxed">
-                From intimate indie concerts to IMAX midnight premieres across India. Tap your city hub to filter instantly:
-              </p>
-
-              {/* Quick City Hub Selector: Clean wrap pills with full names visible */}
-              <div className="pt-3 border-t-2 border-toy-black/15 flex flex-wrap items-center gap-2">
-                <span className="text-[10px] sm:text-[11px] font-display font-black uppercase text-toy-black/60 mr-0.5 tracking-wider">
-                  SELECT CITY:
-                </span>
-                {INDIA_CITY_HUBS.map((cityItem) => {
-                  const isSelected = (!filters.city && cityItem.value === '') || 
-                    (filters.city && cityItem.value && filters.city.toLowerCase().includes(cityItem.value.toLowerCase()));
-
-                  return (
-                    <button
-                      key={cityItem.name}
-                      type="button"
-                      onClick={() => {
-                        const nextFilters = { ...filters, city: cityItem.value };
-                        setFilters(nextFilters);
-                        handleSearchAndFilter(nextFilters);
-                        showToast(
-                          cityItem.value ? `Exploring live events in ${cityItem.name}!` : 'Showing events across all Indian cities!', 
-                          'info'
-                        );
-                      }}
-                      className={`px-3 sm:px-4 py-1.5 rounded-full text-xs font-display font-black uppercase tracking-wide border-2 border-toy-black transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-sun-yellow text-toy-black shadow-toy scale-105'
-                          : 'bg-white text-toy-black hover:bg-buttercream hover:-translate-y-0.5 active:translate-y-0.5 shadow-[2px_2px_0px_#1E1B2E]'
-                      }`}
-                    >
-                      {cityItem.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-          </section>
-
-          {/* ══════════════════════════════════════════════════════════════
-              EVENTHUB ARCADE RUNNER: Mario-Inspired Box Office Game Box
-              ══════════════════════════════════════════════════════════════ */}
-          <EventHubArcadeRunner />
-
-
-
-        </main>
-      )}
-
-      {/* ══════════════════════════════════════════════════════════════
-          NEO-MEMPHIS FOOTER
-          ══════════════════════════════════════════════════════════════ */}
-      <footer className="w-full bg-toy-black text-buttercream border-t-[3.5px] border-toy-black pt-10 sm:pt-12 pb-12 sm:pb-16 relative z-10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
-          {/* Brand & Tagline */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-sun-yellow border-2 border-toy-black flex items-center justify-center shadow-toy">
-              <TicketSticker size={25} />
-            </div>
-            <div>
-              <span className="font-display font-black text-2xl tracking-tight text-white">EventHub</span>
-              <p className="font-body font-medium text-xs text-buttercream/60">Real-time live event ticketing & seat reservation platform.</p>
-            </div>
-          </div>
-
-          {/* Links */}
-          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-5 font-display font-bold text-[11px] sm:text-xs uppercase tracking-wider text-buttercream/80 text-center">
-
-            <a 
-              href="#explore" 
-              onClick={(e) => { e.preventDefault(); scrollToResults(); }}
-              className="hover:text-sun-yellow transition-colors"
-            >
-              Explore Events
-            </a>
-            <a 
-              href="#creator-box" 
-              onClick={(e) => { 
-                e.preventDefault(); 
-                document.getElementById('creator-box')?.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="hover:text-mint-pop transition-colors"
-            >
-              Box Office Launch
-            </a>
-            <a 
-              href="#terms" 
-              onClick={(e) => { e.preventDefault(); setIsTermsOpen(true); }}
-              className="hover:text-candy-purple transition-colors"
-            >
-              Terms
-            </a>
-            <a 
-              href="#privacy" 
-              onClick={(e) => { e.preventDefault(); setIsPrivacyOpen(true); }}
-              className="hover:text-bubble-pink transition-colors"
-            >
-              Privacy
-            </a>
-            <a 
-              href="#status" 
-              onClick={(e) => { e.preventDefault(); setIsSystemStatusOpen(true); }}
-              className="hover:text-mint-pop transition-colors"
-            >
-              Status
-            </a>
-            <a 
-              href="#docs" 
-              onClick={(e) => { e.preventDefault(); setIsApiDocsOpen(true); }}
-              className="hover:text-sky-azure transition-colors"
-            >
-              API Docs
-            </a>
-            <a 
-              href="#cookies" 
-              onClick={(e) => { e.preventDefault(); setIsCookiesOpen(true); }}
-              className="hover:text-sun-yellow transition-colors"
-            >
-              Cookies
-            </a>
-          </div>
-
-          {/* Copyright Pill */}
-          <div className="text-[11px] sm:text-xs font-body font-semibold text-buttercream/60 bg-white/10 px-3.5 py-1.5 rounded-full border border-white/20 text-center">
-            © 2026 EventHub Inc. • Keep it joyful.
-          </div>
+          <Footer
+            onExploreClick={scrollToResults}
+            onOpenTerms={() => setIsTermsOpen(true)}
+            onOpenPrivacy={() => setIsPrivacyOpen(true)}
+            onOpenStatus={() => setIsSystemStatusOpen(true)}
+            onOpenApiDocs={() => setIsApiDocsOpen(true)}
+            onOpenCookies={() => setIsCookiesOpen(true)}
+          />
         </div>
-      </footer>
-      </div>
       )}
 
-      {/* ─── MODALS ─── */}
-      <SeatMapModal 
-        isOpen={isSeatMapOpen} 
-        onClose={() => setIsSeatMapOpen(false)} 
+      {/* Modals */}
+      <SeatMapModal
+        isOpen={isSeatMapOpen}
+        onClose={() => setIsSeatMapOpen(false)}
         event={selectedEvent}
         currentUser={currentUser}
         showToast={showToast}
@@ -1347,14 +408,8 @@ export default function App() {
           fetchCatalogData();
         }}
       />
-
-      <CheckInModal 
-        isOpen={isCheckInOpen}
-        onClose={() => setIsCheckInOpen(false)}
-        showToast={showToast}
-      />
-
-      <CreateEventModal 
+      <CheckInModal isOpen={isCheckInOpen} onClose={() => setIsCheckInOpen(false)} showToast={showToast} />
+      <CreateEventModal
         isOpen={isCreateEventOpen}
         onClose={() => setIsCreateEventOpen(false)}
         showToast={showToast}
@@ -1367,7 +422,6 @@ export default function App() {
           fetchCatalogData(true);
         }}
       />
-
       <TermsModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
       <PrivacyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
       <SystemStatusModal isOpen={isSystemStatusOpen} onClose={() => setIsSystemStatusOpen(false)} />
@@ -1375,18 +429,7 @@ export default function App() {
       <CookiesModal isOpen={isCookiesOpen} onClose={() => setIsCookiesOpen(false)} showToast={showToast} />
       <ApiDocsModal isOpen={isApiDocsOpen} onClose={() => setIsApiDocsOpen(false)} />
 
-      {/* ─── TOAST NOTIFICATIONS ─── */}
-      <div className="toast-container">
-        {toasts.map((toast) => (
-          <div key={toast.id} className={`toast toast-${toast.type}`}>
-            {toast.type === 'success' && <Check size={16} />}
-            {toast.type === 'error' && <AlertCircle size={16} />}
-            {toast.type === 'info' && <Bell size={16} />}
-            <span>{toast.message}</span>
-          </div>
-        ))}
-      </div>
-
+      <ToastContainer toasts={toasts} />
     </div>
   );
 }
