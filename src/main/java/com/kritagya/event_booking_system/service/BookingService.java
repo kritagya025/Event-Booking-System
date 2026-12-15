@@ -1,5 +1,7 @@
 package com.kritagya.event_booking_system.service;
 
+import com.kritagya.event_booking_system.domain.event.BookingCancelledEvent;
+import com.kritagya.event_booking_system.domain.event.BookingCreatedEvent;
 import com.kritagya.event_booking_system.dto.BookingRequestDTO;
 import com.kritagya.event_booking_system.dto.BookingResponseDTO;
 import com.kritagya.event_booking_system.entity.Booking;
@@ -22,10 +24,10 @@ import com.kritagya.event_booking_system.repository.EventRepository;
 import com.kritagya.event_booking_system.repository.SeatRepository;
 import com.kritagya.event_booking_system.repository.TicketRepository;
 import com.kritagya.event_booking_system.repository.UserRepository;
-import com.kritagya.event_booking_system.websocket.SeatUpdatePublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,30 +51,25 @@ public class BookingService {
     private final EventRepository eventRepository;
     private final SeatRepository seatRepository;
     private final TicketRepository ticketRepository;
-    private final EmailService emailService;
     private final AuditLogger auditLogger;
-    private final WaitlistService waitlistService;
-    private final SeatUpdatePublisher seatUpdatePublisher;
     private final CouponService couponService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Value("${app.seat.lock-timeout-minutes:10}")
     private int seatLockTimeoutMinutes;
 
     public BookingService(BookingRepository bookingRepository, UserRepository userRepository,
                           EventRepository eventRepository, SeatRepository seatRepository,
-                          TicketRepository ticketRepository, EmailService emailService,
-                          AuditLogger auditLogger, WaitlistService waitlistService,
-                          SeatUpdatePublisher seatUpdatePublisher, CouponService couponService) {
+                          TicketRepository ticketRepository, AuditLogger auditLogger,
+                          CouponService couponService, ApplicationEventPublisher eventPublisher) {
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.eventRepository = eventRepository;
         this.seatRepository = seatRepository;
         this.ticketRepository = ticketRepository;
-        this.emailService = emailService;
         this.auditLogger = auditLogger;
-        this.waitlistService = waitlistService;
-        this.seatUpdatePublisher = seatUpdatePublisher;
         this.couponService = couponService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -170,12 +167,15 @@ public class BookingService {
         Booking savedBooking = bookingRepository.save(booking);
         auditLogger.logBookingCreated(savedBooking.getId(), user.getEmail(), event.getId(), savedBooking.getQuantity(), savedBooking.getTotalAmount());
         log.info("Booking created successfully with ID: {} for user: {}", savedBooking.getId(), user.getEmail());
-        // Broadcast real-time seat update over WebSocket
-        try {
-            seatUpdatePublisher.publishSeatUpdate(event.getId(), null, "BOOKED", event.getAvailableSeats());
-        } catch (Exception e) {
-            log.warn("Failed to broadcast WebSocket seat update for event {}: {}", event.getId(), e.getMessage());
-        }
+
+        eventPublisher.publishEvent(new BookingCreatedEvent(
+                savedBooking.getId(),
+                user.getEmail(),
+                event.getId(),
+                savedBooking.getQuantity(),
+                savedBooking.getTotalAmount(),
+                event.getAvailableSeats()
+        ));
 
         return BookingMapper.toDTO(savedBooking);
     }
@@ -274,21 +274,14 @@ public class BookingService {
         Booking cancelledBooking = bookingRepository.save(booking);
         auditLogger.logBookingCancelled(cancelledBooking.getId(), booking.getUser().getEmail(), event.getId());
         log.info("Booking cancelled successfully with ID: {} for user: {}", cancelledBooking.getId(), booking.getUser().getEmail());
-        emailService.sendBookingCancellationEmail(booking.getUser(), cancelledBooking);
 
-        // Auto-promote first waiting user on waitlist when seats are freed
-        try {
-            waitlistService.autoPromoteFirstWaitingUser(event.getId());
-        } catch (Exception e) {
-            log.warn("Failed to auto-promote waitlist user for event {}: {}", event.getId(), e.getMessage());
-        }
-
-        // Broadcast real-time seat update over WebSocket
-        try {
-            seatUpdatePublisher.publishSeatUpdate(event.getId(), null, "AVAILABLE", event.getAvailableSeats());
-        } catch (Exception e) {
-            log.warn("Failed to broadcast WebSocket seat update for event {}: {}", event.getId(), e.getMessage());
-        }
+        eventPublisher.publishEvent(new BookingCancelledEvent(
+                cancelledBooking.getId(),
+                event.getId(),
+                event.getAvailableSeats(),
+                booking.getUser(),
+                cancelledBooking
+        ));
 
         return BookingMapper.toDTO(cancelledBooking);
     }

@@ -1,5 +1,7 @@
 package com.kritagya.event_booking_system.service;
 
+import com.kritagya.event_booking_system.domain.event.BookingCancelledEvent;
+import com.kritagya.event_booking_system.domain.event.BookingCreatedEvent;
 import com.kritagya.event_booking_system.dto.BookingRequestDTO;
 import com.kritagya.event_booking_system.dto.BookingResponseDTO;
 import com.kritagya.event_booking_system.entity.Booking;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -58,19 +61,13 @@ class BookingServiceTest {
     private com.kritagya.event_booking_system.repository.TicketRepository ticketRepository;
 
     @Mock
-    private EmailService emailService;
-
-    @Mock
     private com.kritagya.event_booking_system.logging.AuditLogger auditLogger;
 
     @Mock
-    private WaitlistService waitlistService;
-
-    @Mock
-    private com.kritagya.event_booking_system.websocket.SeatUpdatePublisher seatUpdatePublisher;
-
-    @Mock
     private CouponService couponService;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private BookingService bookingService;
@@ -111,6 +108,7 @@ class BookingServiceTest {
         assertThat(result.getQuantity()).isEqualTo(2);
         assertThat(event.getAvailableSeats()).isEqualTo(48);
         verify(eventRepository).save(event);
+        verify(eventPublisher).publishEvent(any(BookingCreatedEvent.class));
     }
 
     @Test
@@ -150,6 +148,7 @@ class BookingServiceTest {
         assertThat(result).isNotNull();
         assertThat(booking.getBookingStatus()).isEqualTo(BookingStatus.CANCELLED);
         assertThat(event.getAvailableSeats()).isEqualTo(seatsBefore + 2);
+        verify(eventPublisher).publishEvent(any(BookingCancelledEvent.class));
     }
 
     @Test
