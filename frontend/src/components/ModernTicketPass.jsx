@@ -1,85 +1,7 @@
 import React from 'react';
-import { Heart, MapPin, Calendar, Clock, Film, Music, Sparkles, ChevronRight, Check } from 'lucide-react';
+import { Heart, MapPin, Calendar, Film, Sparkles } from 'lucide-react';
 import { formatPrice } from '../services/currency';
-
-// Helper for event image fallback with authentic real-world photography
-export const getImageForEvent = (ev, isCinema) => {
-  if (!ev) return '/images/events/neon-horizon-music.jpg';
-
-  const title = (ev.name || '').toLowerCase();
-  const banner = ev.bannerImageUrl || '';
-
-  // Filter out known fake / mismatched legacy image URLs
-  const isFakeOrOutdated = 
-    banner.includes('1578632767115') || // Fake anime figure
-    banner.includes('1507676184212') || // Generic microphone for theater
-    banner.includes('1511512578047') || // Old arcade machines for eSports
-    banner === '/images/concert.jpg' ||
-    banner === '/images/tech.jpg';
-
-  if (banner && !isFakeOrOutdated) {
-    return banner;
-  }
-
-  // 1. High-precision event title matching with real-world photography
-  if (/cyberpunk/i.test(title)) {
-    return '/images/events/cyberpunk-imax.jpg';
-  }
-  if (/interstellar/i.test(title)) {
-    return '/images/events/interstellar-70mm.jpg';
-  }
-  if (/phantom|opera/i.test(title)) {
-    return '/images/events/phantom-opera.jpg';
-  }
-  if (/esports|grand prix|gaming/i.test(title)) {
-    return '/images/events/esports-championship.jpg';
-  }
-  if (/neon horizon|music festival/i.test(title)) {
-    return '/images/events/neon-horizon-music.jpg';
-  }
-  if (/ai.*summit|autonomous.*summit|tech summit/i.test(title)) {
-    return '/images/events/ai-tech-summit.jpg';
-  }
-
-  // 2. High-definition category defaults with real photography
-  if (ev.category === 'CINEMA' || isCinema) {
-    return '/images/events/cyberpunk-imax.jpg';
-  }
-  if (ev.category === 'MUSIC') {
-    return '/images/events/neon-horizon-music.jpg';
-  }
-  if (ev.category === 'TECH') {
-    return '/images/events/ai-tech-summit.jpg';
-  }
-  if (ev.category === 'THEATER') {
-    return '/images/events/phantom-opera.jpg';
-  }
-  if (ev.category === 'SPORTS') {
-    return '/images/events/esports-championship.jpg';
-  }
-
-  return '/images/events/neon-horizon-music.jpg';
-};
-
-// Helper for formatted date
-export const formatEventDate = (dateStr) => {
-  if (!dateStr) return { weekday: 'Fri', month: 'OCT', day: '24', time: '8:00 PM', full: 'Fri, Oct 24 • 8:00 PM' };
-  try {
-    const d = new Date(dateStr);
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase();
-    const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
-    return {
-      weekday,
-      month,
-      day,
-      time: '8:00 PM',
-      full: `${weekday}, ${month} ${day} • 8:00 PM`
-    };
-  } catch {
-    return { weekday: 'Fri', month: 'OCT', day: '24', time: '8:00 PM', full: dateStr };
-  }
-};
+import { formatEventDate, getImageForEvent, isCinemaEvent } from '../utils/eventUtils';
 
 // Realistic Mini Barcode SVG for authentic ticket stub aesthetic
 export function TicketBarcodeSVG({ className = "w-full h-7" }) {
@@ -178,7 +100,7 @@ export function ModernLandscapeTicketPass({
 }) {
   const isSoldOut = event.availableSeats === 0;
   const canDelete = currentUser && (currentUser.role === 'ADMIN' || currentUser.role === 'ORGANIZER');
-  const isCinema = event.category === 'CINEMA' || event.category === 'MOVIE' || /imax|cinema|movie|film|screening/i.test(event.name || '');
+  const isCinema = isCinemaEvent(event);
 
   const colorThemes = [
     { popShadow: 'hover:shadow-pop-purple', rsvpBg: 'bg-candy-purple text-white hover:bg-bubble-pink', accentBorder: 'border-candy-purple', stubBg: 'bg-candy-purple/5' },
@@ -379,7 +301,7 @@ export function BentoSpotlightPass({
   if (!event) return null;
   const isSoldOut = event.availableSeats === 0;
   const canDelete = currentUser && (currentUser.role === 'ADMIN' || currentUser.role === 'ORGANIZER');
-  const isCinema = event.category === 'CINEMA' || event.category === 'MOVIE' || /imax|cinema|movie|film|screening/i.test(event.name || '');
+  const isCinema = isCinemaEvent(event);
   const dateObj = formatEventDate(event.eventDate);
   const showtimes = event.showtimes || (isCinema ? ['11:30 AM', '02:45 PM', '06:15 PM', '09:45 PM'] : null);
 
@@ -521,13 +443,10 @@ export function BentoSpotlightPass({
 // ─────────────────────────────────────────────────────────────────────────────
 export function BoardingPassStrip({
   event,
-  currentUser,
-  onBook,
-  onWishlist,
-  onWaitlist
+  onBook
 }) {
   const isSoldOut = event.availableSeats === 0;
-  const isCinema = event.category === 'CINEMA' || event.category === 'MOVIE' || /imax|cinema|movie|film|screening/i.test(event.name || '');
+  const isCinema = isCinemaEvent(event);
   const dateObj = formatEventDate(event.eventDate);
   const showtimes = event.showtimes || (isCinema ? ['11:30 AM', '02:45 PM', '06:15 PM'] : null);
 

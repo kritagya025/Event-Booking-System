@@ -1,20 +1,40 @@
-// API Service module with HttpOnly Cookie credentials, fast abort timeout, and auto-refresh
+// API Service module with HttpOnly Cookie credentials, safe session parsing,
+// fast abort timeout, and single-flight refresh token deduplication
 
 const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-const isLocalhostHost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+const isLocalhostHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-// When deployed on HTTPS without a custom backend domain, localhost is unreachable from remote devices.
-export const BASE_URL = import.meta.env.VITE_API_BASE_URL 
-  || (isLocalhostHost ? 'http://localhost:8080/api' : '/api');
+export const BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (isLocalhostHost ? 'http://localhost:8080/api' : '/api');
+
+export class ApiError extends Error {
+  constructor(message, status, details = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.details = details;
+  }
+}
 
 export const getStoredToken = () => null; // Tokens are securely stored in HttpOnly cookies
+
 export const getStoredUser = () => {
-  const user = localStorage.getItem('user');
-  return user ? JSON.parse(user) : null;
+  try {
+    const raw = localStorage.getItem('user');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    localStorage.removeItem('user');
+    return null;
+  }
 };
 
-export const setAuthSession = (accessToken, refreshToken, user) => {
-  if (user) localStorage.setItem('user', JSON.stringify(user));
+export const setAuthSession = (_accessToken, _refreshToken, user) => {
+  if (user) {
+    localStorage.setItem('user', JSON.stringify(user));
+  }
 };
 
 export const clearAuthSession = () => {
@@ -27,24 +47,30 @@ export const getCsrfToken = () => {
   return match ? decodeURIComponent(match[2]) : null;
 };
 
-export async function apiFetch(endpoint, options = {}) {
-  // If running on a remote HTTPS site and backend is pointing to localhost, fail immediately
-  // rather than hanging the browser network stack with 10-30s connection timeouts
+let refreshPromise = null;
+
+function ensureLocalBackendReachable() {
   if (isHttps && !isLocalhostHost && !import.meta.env.VITE_API_BASE_URL && BASE_URL.includes('localhost')) {
     throw new Error('Local backend not accessible from remote production domain');
   }
+}
 
-  // Fast AbortController timeout to prevent page freezes
+function buildRequestHeaders(customHeaders = {}) {
+  const csrfToken = getCsrfToken();
+  return {
+    'Content-Type': 'application/json',
+    ...(csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : {}),
+    ...customHeaders,
+  };
+}
+
+export async function apiFetch(endpoint, options = {}) {
+  ensureLocalBackendReachable();
+
   const timeoutMs = options.timeout || 1500;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  const csrfToken = getCsrfToken();
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : {}),
-    ...(options.headers || {}),
-  };
+  const headers = buildRequestHeaders(options.headers);
 
   try {
     let response = await fetch(`${BASE_URL}${endpoint}`, {
@@ -55,14 +81,14 @@ export async function apiFetch(endpoint, options = {}) {
     });
     clearTimeout(timeoutId);
 
-    // Handle Token Expiry & Automatic Refresh Token Swap via HttpOnly Cookies
+    // Deduplicate concurrent token refresh swaps across parallel 401 responses
     if (response.status === 401 && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
-      const refreshed = await tryRefreshToken();
+      const refreshed = await refreshTokenSingleFlight();
       if (refreshed) {
         response = await fetch(`${BASE_URL}${endpoint}`, {
           ...options,
           credentials: 'include',
-          headers,
+          headers: buildRequestHeaders(options.headers),
         });
       } else {
         clearAuthSession();
@@ -74,15 +100,16 @@ export async function apiFetch(endpoint, options = {}) {
       const errorData = await response.json().catch(() => ({ message: 'An unexpected error occurred.' }));
       let msg = errorData.message || `HTTP Error ${response.status}`;
       if (errorData.details && typeof errorData.details === 'object') {
-        const detailsList = Object.entries(errorData.details).map(([field, err]) => `${field}: ${err}`).join(', ');
+        const detailsList = Object.entries(errorData.details)
+          .map(([field, err]) => `${field}: ${err}`)
+          .join(', ');
         if (detailsList) {
           msg += ` (${detailsList})`;
         }
       }
-      throw new Error(msg);
+      throw new ApiError(msg, response.status, errorData.details || null);
     }
 
-    // Handle 204 NO CONTENT
     if (response.status === 204) {
       return null;
     }
@@ -94,6 +121,15 @@ export async function apiFetch(endpoint, options = {}) {
   }
 }
 
+async function refreshTokenSingleFlight() {
+  if (!refreshPromise) {
+    refreshPromise = tryRefreshToken().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
 async function tryRefreshToken() {
   if (isHttps && !isLocalhostHost && !import.meta.env.VITE_API_BASE_URL && BASE_URL.includes('localhost')) {
     return false;
@@ -101,26 +137,19 @@ async function tryRefreshToken() {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 1200);
 
-  const csrfToken = getCsrfToken();
   try {
     const res = await fetch(`${BASE_URL}/auth/refresh`, {
       method: 'POST',
       signal: controller.signal,
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : {}),
-      },
+      headers: buildRequestHeaders(),
       body: JSON.stringify({}),
     });
     clearTimeout(timeoutId);
-
-    if (res.ok) {
-      return true;
-    }
+    return res.ok;
   } catch (err) {
     clearTimeout(timeoutId);
     console.warn('Token refresh unreachable:', err.message);
+    return false;
   }
-  return false;
 }

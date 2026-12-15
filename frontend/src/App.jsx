@@ -23,11 +23,9 @@ import FastDesignStudio from './components/FastDesignStudio';
 import EventCardSkeleton from './components/EventCardSkeleton';
 import { 
   ModernLandscapeTicketPass, 
-  BentoSpotlightPass,
-  getImageForEvent
+  BentoSpotlightPass
 } from './components/ModernTicketPass';
 import { 
-  DiscoBallSticker, 
   TicketSticker, 
   PopcornBucketSticker, 
   CircusTentSticker,
@@ -39,12 +37,16 @@ import {
   CityLocationSticker
 } from './components/CustomStickers';
 import { 
-  Heart, Bell, AlertCircle, Check, 
-  Search, RotateCcw, Film, Layers, Ticket, Sparkles,
+  Bell, AlertCircle, Check, 
+  Search, RotateCcw, Film, Ticket, Sparkles,
   Music, Theater, Laptop, Trophy, Calendar, Clock, MapPin
 } from 'lucide-react';
-import { apiFetch, getStoredUser, clearAuthSession } from './services/api';
+import { getStoredUser, clearAuthSession } from './services/api';
+import { fetchEvents, fetchPopularEvents, fetchTicketsBookedCount, searchEvents, deleteEventById } from './services/eventsApi';
+import { addToWishlist, joinWaitlist } from './services/bookingsApi';
 import { formatPrice, subscribeCurrencyChange } from './services/currency';
+import { isCinemaEvent } from './utils/eventUtils';
+import { mockEvents, INDIA_CITY_HUBS } from './data/mockEvents';
 
 // Toggle to show/hide the real-time ticket counter feature in the UI (kept false until user instructs to show)
 const SHOW_REALTIME_TICKET_COUNTER = false;
@@ -123,7 +125,6 @@ export default function App() {
     color: '#FF4081',
     id: 'feral'
   });
-  const [selectedCategoryTag, setSelectedCategoryTag] = useState('all');
 
   const [filters, setFilters] = useState({
     category: '',
@@ -147,8 +148,7 @@ export default function App() {
       : (allMasterEventsRef.current.length > 0 ? allMasterEventsRef.current : mockEvents);
     const counts = { ALL: master.length, CINEMA: 0, MUSIC: 0, THEATER: 0, TECH: 0, SPORTS: 0 };
     master.forEach((e) => {
-      const isCinema = e.category === 'CINEMA' || e.category === 'MOVIE' || /imax|cinema|movie|film|screening|interstellar|blade runner|oppenheimer/i.test(e.name || '');
-      if (isCinema) {
+      if (isCinemaEvent(e)) {
         counts.CINEMA = (counts.CINEMA || 0) + 1;
       } else if (counts[e.category] !== undefined) {
         counts[e.category] = (counts[e.category] || 0) + 1;
@@ -213,9 +213,9 @@ export default function App() {
     if (!isSilent) setLoading(true);
     try {
       const [allEv, popEv, ticketsStat] = await Promise.all([
-        apiFetch('/events?size=50').catch(() => null),
-        apiFetch('/events/popular?limit=4').catch(() => null),
-        apiFetch('/events/tickets-booked-count').catch(() => null)
+        fetchEvents(50).catch(() => null),
+        fetchPopularEvents(4).catch(() => null),
+        fetchTicketsBookedCount().catch(() => null)
       ]);
 
       if (ticketsStat && typeof ticketsStat.totalTicketsBooked === 'number') {
@@ -287,7 +287,7 @@ export default function App() {
 
     if (criteria.category) {
       if (criteria.category === 'CINEMA') {
-        list = list.filter((e) => e.category === 'CINEMA' || e.category === 'MOVIE' || /imax|cinema|movie|film|screening|interstellar|blade runner|oppenheimer/i.test(e.name || ''));
+        list = list.filter((e) => isCinemaEvent(e));
       } else {
         list = list.filter((e) => e.category === criteria.category);
       }
@@ -324,17 +324,7 @@ export default function App() {
   const handleSearchAndFilter = async (criteria = filters) => {
     setLoading(true);
     try {
-      let query = '/events/search?';
-      if (criteria.category) query += `category=${encodeURIComponent(criteria.category)}&`;
-      if (criteria.city) query += `city=${encodeURIComponent(criteria.city)}&`;
-      if (criteria.keyword) query += `keyword=${encodeURIComponent(criteria.keyword)}&`;
-      if (criteria.dateFrom) query += `dateFrom=${encodeURIComponent(criteria.dateFrom)}&`;
-      if (criteria.dateTo) query += `dateTo=${encodeURIComponent(criteria.dateTo)}&`;
-      if (criteria.minPrice !== '') query += `minPrice=${encodeURIComponent(criteria.minPrice)}&`;
-      if (criteria.maxPrice !== '') query += `maxPrice=${encodeURIComponent(criteria.maxPrice)}&`;
-      if (criteria.sort) query += `sort=${encodeURIComponent(criteria.sort)}&`;
-
-      const res = await apiFetch(query);
+      const res = await searchEvents(criteria);
       if (res && Array.isArray(res.content)) {
         setEvents(sortEvents(res.content, criteria.sort));
       } else {
@@ -355,7 +345,6 @@ export default function App() {
     const clearedFilters = { category: '', dateFrom: '', dateTo: '', city: '', keyword: '', minPrice: '', maxPrice: '', sort: '' };
     filtersRef.current = clearedFilters;
     setFilters(clearedFilters);
-    setSelectedCategoryTag('all');
     setEvents(allMasterEventsRef.current.length > 0 ? allMasterEventsRef.current : mockEvents);
     fetchCatalogData();
   };
@@ -374,7 +363,7 @@ export default function App() {
       return;
     }
     try {
-      await apiFetch(`/wishlist/${eventId}`, { method: 'POST' });
+      await addToWishlist(eventId);
       showToast('Event added to your wishlist', 'success');
     } catch {
       showToast('Event is already in your wishlist', 'info');
@@ -388,7 +377,7 @@ export default function App() {
       return;
     }
     try {
-      await apiFetch(`/waitlist/${eventId}`, { method: 'POST' });
+      await joinWaitlist(eventId);
       showToast('Enrolled in waitlist! We will notify you when a seat frees up.', 'success');
     } catch (err) {
       showToast(err.message || 'Already enrolled on waitlist for this event', 'info');
@@ -418,7 +407,7 @@ export default function App() {
     setPopularEvents((prev) => prev.filter((item) => item.id !== eventId));
 
     try {
-      await apiFetch(`/events/${eventId}`, { method: 'DELETE' });
+      await deleteEventById(eventId);
       showToast('Event removed successfully', 'success');
       fetchCatalogData(true);
     } catch (err) {
@@ -473,21 +462,6 @@ export default function App() {
     setIsCreateEventOpen(true);
     showToast(`Prepping event: "${val}"! Launching box office...`, 'success');
     input.value = '';
-  };
-
-  // Category Tag Filter for Explore section
-  const handleTagFilter = (catTag) => {
-    setSelectedCategoryTag(catTag);
-    let categoryValue = '';
-    if (catTag === 'cinema') categoryValue = 'CINEMA';
-    else if (catTag === 'music') categoryValue = 'MUSIC';
-    else if (catTag === 'tech') categoryValue = 'TECH';
-    else if (catTag === 'theater') categoryValue = 'THEATER';
-    else if (catTag === 'sports') categoryValue = 'SPORTS';
-
-    const nextFilters = { ...filters, category: categoryValue };
-    setFilters(nextFilters);
-    applyLiveFilter(nextFilters);
   };
 
   if (activeTab === 'studio' || activeTab === 'agency') {
@@ -1237,15 +1211,7 @@ export default function App() {
                 <span className="text-[10px] sm:text-[11px] font-display font-black uppercase text-toy-black/60 mr-0.5 tracking-wider">
                   SELECT CITY:
                 </span>
-                {[
-                  { name: 'All India', value: '' },
-                  { name: 'Mumbai', value: 'Mumbai' },
-                  { name: 'Bengaluru', value: 'Bengaluru' },
-                  { name: 'Delhi NCR', value: 'Delhi' },
-                  { name: 'Hyderabad', value: 'Hyderabad' },
-                  { name: 'Goa', value: 'Goa' },
-                  { name: 'Pune', value: 'Pune' },
-                ].map((cityItem) => {
+                {INDIA_CITY_HUBS.map((cityItem) => {
                   const isSelected = (!filters.city && cityItem.value === '') || 
                     (filters.city && cityItem.value && filters.city.toLowerCase().includes(cityItem.value.toLowerCase()));
 
@@ -1424,250 +1390,3 @@ export default function App() {
     </div>
   );
 }
-
-// ─────────────────────────────────────────────────────────────
-// Neo-Memphis Event Card Component
-// ─────────────────────────────────────────────────────────────
-function NeoMemphisPartyCard({ 
-  event, 
-  index = 0, 
-  currentUser, 
-  onBook, 
-  onWishlist, 
-  onWaitlist, 
-  onDelete 
-}) {
-  const isSoldOut = event.availableSeats === 0;
-  const canDelete = currentUser && (currentUser.role === 'ADMIN' || currentUser.role === 'ORGANIZER');
-  const isCinema = event.category === 'CINEMA' || event.category === 'MOVIE' || /imax|cinema|movie|film|screening/i.test(event.name || '');
-
-  // Card shadow / button color rotation
-  const colorThemes = [
-    { popShadow: 'hover:shadow-pop-purple', rsvpBg: 'bg-candy-purple text-white hover:bg-bubble-pink', dateColor: 'text-candy-purple' },
-    { popShadow: 'hover:shadow-pop-pink', rsvpBg: 'bg-bubble-pink text-white hover:bg-candy-purple', dateColor: 'text-bubble-pink' },
-    { popShadow: 'hover:shadow-pop-azure', rsvpBg: 'bg-sky-azure text-toy-black hover:bg-sun-yellow', dateColor: 'text-sky-azure' },
-    { popShadow: 'hover:shadow-pop-mint', rsvpBg: 'bg-mint-pop text-toy-black hover:bg-sun-yellow', dateColor: 'text-mint-pop' }
-  ];
-  const theme = colorThemes[index % colorThemes.length];
-
-  const formatEventDate = (dateStr) => {
-    if (!dateStr) return 'Fri, Oct 24 • 8:00 PM';
-    try {
-      const d = new Date(dateStr);
-      const day = d.getDate();
-      const month = d.toLocaleDateString('en-US', { month: 'short' });
-      const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
-      return `${weekday}, ${month} ${day} • 8:00 PM`;
-    } catch {
-      return dateStr;
-    }
-  };
-
-  const showtimes = event.showtimes || (isCinema ? ['11:30 AM', '02:45 PM', '06:15 PM', '09:45 PM'] : null);
-
-  return (
-    <div className={`party-card min-w-0 w-full bg-white rounded-[26px] border-[3px] border-toy-black shadow-toy overflow-hidden flex flex-col justify-between ${theme.popShadow} hover:-translate-y-1 transition-all duration-300`}>
-      <div>
-        {/* Top Image Box */}
-        <div className="relative w-full h-48 bg-toy-black border-b-[2.5px] border-toy-black overflow-hidden">
-          <img 
-            src={getImageForEvent(event, isCinema)} 
-            alt={event.name} 
-            className="w-full h-full object-cover hover:scale-105 transition-transform duration-300" 
-            loading="lazy"
-          />
-
-          {/* Top Right Price Tag */}
-          <div className="absolute top-2.5 right-2.5 bg-sun-yellow text-toy-black font-display font-black text-xs px-2.5 py-0.5 rounded-full border-2 border-toy-black shadow-[2px_2px_0px_#1E1B2E]">
-            {isSoldOut ? 'SOLD OUT' : formatPrice(event.ticketPrice, event.currency)}
-          </div>
-
-          {/* Top Left Wishlist / Admin Delete */}
-          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-            <button 
-              type="button"
-              onClick={onWishlist}
-              className="w-7 h-7 rounded-full bg-white text-toy-black border-2 border-toy-black flex items-center justify-center hover:scale-110 active:scale-95 transition-all shadow-[1.5px_1.5px_0px_#1E1B2E] cursor-pointer"
-              title="Save to Wishlist"
-            >
-              <Heart size={13} className="text-bubble-pink fill-bubble-pink/20" />
-            </button>
-            {canDelete && (
-              <button 
-                type="button"
-                onClick={onDelete}
-                className="w-7 h-7 rounded-full bg-coral-peach text-white border-2 border-toy-black flex items-center justify-center font-black text-xs hover:scale-110 active:scale-95 transition-all cursor-pointer"
-                title="Remove Event"
-              >
-                ✕
-              </button>
-            )}
-          </div>
-
-          {/* Bottom Format & Seats Flex Bar (Collision-free layout) */}
-          <div className="absolute bottom-2 inset-x-2 flex items-center justify-between gap-1 pointer-events-none">
-            {/* Format Pill (Truncated if long) */}
-            <div className="bg-white text-toy-black font-display font-black text-[10px] xs:text-xs px-2 xs:px-2.5 py-0.5 rounded-full border-2 border-toy-black shadow-sm truncate max-w-[130px] xs:max-w-[160px]" title={event.movieFormat || event.category || 'EVENT'}>
-              <span className="truncate">{event.movieFormat || event.category || 'EVENT'}</span>
-            </div>
-
-            {/* Available Seats Pill */}
-            <div className="bg-toy-black text-white font-display font-black text-[10px] xs:text-xs px-2 xs:px-2.5 py-0.5 rounded-full border border-white/50 shadow-sm flex items-center gap-1 shrink-0">
-              {!isSoldOut && <span className="w-1.5 h-1.5 xs:w-2 xs:h-2 rounded-full bg-mint-pop animate-pulse shrink-0"></span>}
-              <span className="whitespace-nowrap">{isSoldOut ? 'SOLD OUT' : `${event.availableSeats ?? 90} LEFT`}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Content Body */}
-        <div className="p-4 flex flex-col gap-1.5">
-          <span className={`text-xs font-display font-black ${theme.dateColor}`}>
-            {formatEventDate(event.eventDate)}
-          </span>
-          <h3 className="font-display font-black text-lg text-toy-black leading-snug line-clamp-2">
-            {event.name}
-          </h3>
-          <p className="font-body font-semibold text-xs text-toy-black/60 truncate">
-            {event.venueAddress || event.venueName || 'Main Arena'}
-          </p>
-
-          {/* Quick Showtime Selector for Cinema */}
-          {showtimes && (
-            <div className="mt-2 pt-2 border-t border-dashed border-toy-black/20">
-              <span className="block text-[10px] font-display font-black uppercase text-toy-black/60 mb-1">
-                Showtimes:
-              </span>
-              <div className="flex flex-wrap gap-1">
-                {showtimes.slice(0, 3).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => onBook(st)}
-                    className="px-2 py-0.5 rounded-md bg-buttercream border border-toy-black text-[10px] font-display font-bold hover:bg-sun-yellow transition-colors cursor-pointer"
-                  >
-                    {st}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Card Footer */}
-      <div className="p-4 pt-0 flex items-center justify-between border-t border-dashed border-toy-black/20 pt-3 mt-1">
-        <span className="text-xs font-display font-extrabold text-toy-black truncate max-w-[140px] xs:max-w-[170px]" title={event.venueName || event.venueAddress || 'EventHub Box Office'}>
-          {event.venueName || event.venueAddress || 'EventHub Box Office'}
-        </span>
-        
-        {isSoldOut ? (
-          <button 
-            type="button"
-            onClick={onWaitlist}
-            className="px-3 py-1.5 rounded-full bg-sun-yellow text-toy-black font-display font-black text-xs border-2 border-toy-black shadow-[2px_2px_0px_#1E1B2E] hover:scale-105 active:scale-95 transition-all cursor-pointer"
-          >
-            Waitlist
-          </button>
-        ) : (
-          <button 
-            type="button"
-            onClick={() => onBook()}
-            className={`px-4 py-1.5 rounded-full font-display font-black text-xs border-2 border-toy-black shadow-[2px_2px_0px_#1E1B2E] hover:scale-105 active:scale-95 transition-all cursor-pointer ${theme.rsvpBg}`}
-          >
-            {isCinema ? 'Book Seats' : 'Select Seats'}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// Fallback Mock Events (India Region)
-const mockEvents = [
-  {
-    id: 1,
-    name: 'Neon Horizon Cyber Music Festival 2026',
-    description: 'Immersive electronic music event featuring holographic stages and world-class performances.',
-    category: 'MUSIC',
-    ticketPrice: 2499.00,
-    currency: 'INR',
-    availableSeats: 120,
-    eventDate: '2026-09-15',
-    venueName: 'Jio World Garden, BKC',
-    venueAddress: 'Bandra Kurla Complex, Mumbai, Maharashtra',
-    bannerImageUrl: '/images/events/neon-horizon-music.jpg'
-  },
-  {
-    id: 2,
-    name: 'Cyberpunk 2099: Neo-Tokyo // Midnight IMAX 3D Premiere',
-    description: 'Worldwide midnight cinema premiere featuring live synthesized original score and laser 3D projection.',
-    category: 'CINEMA',
-    movieFormat: 'IMAX 3D',
-    movieRuntime: '162 min',
-    movieRating: 'U/A',
-    ticketPrice: 550.00,
-    currency: 'INR',
-    availableSeats: 90,
-    eventDate: '2026-10-15',
-    venueName: 'PVR INOX Laser IMAX, Phoenix Palladium',
-    venueAddress: 'Lower Parel, Mumbai, Maharashtra',
-    bannerImageUrl: '/images/events/cyberpunk-imax.jpg',
-    showtimes: ['11:30 AM', '02:45 PM', '06:15 PM', '09:45 PM', '11:59 PM']
-  },
-  {
-    id: 3,
-    name: 'Interstellar: 70mm Special Retrospective Presentation',
-    description: 'Christopher Nolan sci-fi masterpiece presented on authentic 70mm film stock with 12-channel audio.',
-    category: 'CINEMA',
-    movieFormat: '70MM IMAX',
-    movieRuntime: '169 min',
-    movieRating: 'U/A',
-    ticketPrice: 650.00,
-    currency: 'INR',
-    availableSeats: 90,
-    eventDate: '2026-11-05',
-    venueName: 'PVR INOX IMAX, Forum South City Mall',
-    venueAddress: 'Koramangala, Bengaluru, Karnataka',
-    bannerImageUrl: '/images/events/interstellar-70mm.jpg',
-    showtimes: ['12:00 PM', '03:30 PM', '07:00 PM', '10:30 PM']
-  },
-  {
-    id: 4,
-    name: 'Global AI & Autonomous Tech Summit 2026',
-    description: 'Keynotes from leading systems researchers, live robotics demonstrations, and engineering workshops.',
-    category: 'TECH',
-    ticketPrice: 4999.00,
-    currency: 'INR',
-    availableSeats: 45,
-    eventDate: '2026-10-02',
-    venueName: 'Bangalore International Exhibition Centre (BIEC)',
-    venueAddress: 'Tumkur Road, Bengaluru, Karnataka',
-    bannerImageUrl: '/images/events/ai-tech-summit.jpg'
-  },
-  {
-    id: 5,
-    name: 'Phantom of the Opera: Broadway Revival',
-    description: 'Award-winning musical production with orchestral accompaniment and live staging.',
-    category: 'THEATER',
-    ticketPrice: 3500.00,
-    currency: 'INR',
-    availableSeats: 0,
-    eventDate: '2026-11-20',
-    venueName: 'Nita Mukesh Ambani Cultural Centre (NMACC)',
-    venueAddress: 'BKC, Mumbai, Maharashtra',
-    bannerImageUrl: '/images/events/phantom-opera.jpg'
-  },
-  {
-    id: 6,
-    name: 'Grand Prix eSports World Championship',
-    description: 'Simulator racing championship featuring verified competitive telemetry and live finals.',
-    category: 'SPORTS',
-    ticketPrice: 1200.00,
-    currency: 'INR',
-    availableSeats: 300,
-    eventDate: '2026-12-05',
-    venueName: 'Hyderabad International Convention Centre (HICC)',
-    venueAddress: 'Hitec City, Hyderabad, Telangana',
-    bannerImageUrl: '/images/events/esports-championship.jpg'
-  }
-];
