@@ -11,17 +11,20 @@ import java.util.Optional;
 
 public interface BookingRepository extends JpaRepository<Booking, Long> {
 
-    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e JOIN FETCH e.venue WHERE b.user.id = :userId")
+    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e LEFT JOIN FETCH e.venue WHERE b.user.id = :userId")
     List<Booking> findByUserId(@Param("userId") Long userId);
 
-    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e JOIN FETCH e.venue WHERE b.event.id = :eventId")
+    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e LEFT JOIN FETCH e.venue WHERE b.event.id = :eventId")
     List<Booking> findByEventId(@Param("eventId") Long eventId);
 
-    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e JOIN FETCH e.venue WHERE b.event.id = :eventId AND b.bookingStatus = :bookingStatus")
+    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e LEFT JOIN FETCH e.venue WHERE b.event.id = :eventId AND b.bookingStatus = :bookingStatus")
     List<Booking> findByEventIdAndBookingStatus(@Param("eventId") Long eventId, @Param("bookingStatus") BookingStatus bookingStatus);
 
-    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e JOIN FETCH e.venue WHERE b.id = :id")
+    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e LEFT JOIN FETCH e.venue WHERE b.id = :id")
     Optional<Booking> findByIdWithDetails(@Param("id") Long id);
+
+    @Query("SELECT DISTINCT b FROM Booking b JOIN FETCH b.user JOIN FETCH b.event e LEFT JOIN FETCH e.venue")
+    List<Booking> findAllWithDetails();
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.event.id = :eventId AND b.bookingStatus = :status")
     Long countByEventIdAndBookingStatus(@Param("eventId") Long eventId, @Param("status") BookingStatus status);

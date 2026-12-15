@@ -16,7 +16,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -130,15 +132,14 @@ public class SeatService {
     }
 
     @Transactional
-    public List<SeatResponseDTO> lockSeats(List<Long> seatIds, int timeoutMinutes) {
-        if (seatIds == null || seatIds.isEmpty()) {
-            throw new IllegalArgumentException("Seat IDs list cannot be empty");
-        }
-        int timeout = timeoutMinutes > 0 ? timeoutMinutes : 10;
-        LocalDateTime lockedUntil = LocalDateTime.now().plusMinutes(timeout);
+    public List<SeatResponseDTO> lockSeats(final List<Long> seatIds, final int timeoutMinutes) {
+        final List<Long> sortedIds = validateAndSortSeatIds(seatIds);
+        final int timeout = timeoutMinutes > 0 ? timeoutMinutes : 10;
+        final LocalDateTime now = LocalDateTime.now();
+        final LocalDateTime lockedUntil = now.plusMinutes(timeout);
 
-        List<Seat> seats = seatRepository.findAllById(seatIds);
-        if (seats.size() != seatIds.size()) {
+        final List<Seat> seats = seatRepository.findAllByIdInWithLock(sortedIds);
+        if (seats.size() != sortedIds.size()) {
             throw new IllegalArgumentException("One or more specified seats were not found");
         }
 
@@ -146,25 +147,26 @@ public class SeatService {
             if (seat.getStatus() == SeatStatus.BOOKED) {
                 throw new IllegalStateException("Seat " + seat.getSeatNumber() + " is already booked");
             }
-            if (seat.getStatus() == SeatStatus.LOCKED && seat.getLockedUntil() != null && seat.getLockedUntil().isAfter(LocalDateTime.now())) {
+            if (seat.getStatus() == SeatStatus.LOCKED && seat.getLockedUntil() != null && seat.getLockedUntil().isAfter(now)) {
                 throw new IllegalStateException("Seat " + seat.getSeatNumber() + " is already locked by another user");
             }
             seat.setStatus(SeatStatus.LOCKED);
             seat.setLockedUntil(lockedUntil);
         }
 
-        List<Seat> savedSeats = seatRepository.saveAll(seats);
+        final List<Seat> savedSeats = seatRepository.saveAll(seats);
         log.info("Locked {} seats until {}", savedSeats.size(), lockedUntil);
         return savedSeats.stream().map(SeatMapper::toDTO).collect(Collectors.toList());
     }
 
     @Transactional
-    public List<SeatResponseDTO> unlockSeats(List<Long> seatIds) {
+    public List<SeatResponseDTO> unlockSeats(final List<Long> seatIds) {
         if (seatIds == null || seatIds.isEmpty()) {
             throw new IllegalArgumentException("Seat IDs list cannot be empty");
         }
+        final List<Long> sortedIds = seatIds.stream().distinct().sorted().toList();
 
-        List<Seat> seats = seatRepository.findAllById(seatIds);
+        final List<Seat> seats = seatRepository.findAllByIdInWithLock(sortedIds);
         for (Seat seat : seats) {
             if (seat.getStatus() == SeatStatus.LOCKED) {
                 seat.setStatus(SeatStatus.AVAILABLE);
@@ -172,8 +174,19 @@ public class SeatService {
             }
         }
 
-        List<Seat> savedSeats = seatRepository.saveAll(seats);
+        final List<Seat> savedSeats = seatRepository.saveAll(seats);
         log.info("Unlocked {} seats", savedSeats.size());
         return savedSeats.stream().map(SeatMapper::toDTO).collect(Collectors.toList());
+    }
+
+    private List<Long> validateAndSortSeatIds(final List<Long> seatIds) {
+        if (seatIds == null || seatIds.isEmpty()) {
+            throw new IllegalArgumentException("Seat IDs list cannot be empty");
+        }
+        final Set<Long> uniqueIds = new HashSet<>(seatIds);
+        if (uniqueIds.size() != seatIds.size()) {
+            throw new IllegalArgumentException("Duplicate seat IDs are not allowed");
+        }
+        return seatIds.stream().sorted().toList();
     }
 }

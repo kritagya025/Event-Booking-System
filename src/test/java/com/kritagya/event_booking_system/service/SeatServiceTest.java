@@ -96,25 +96,35 @@ class SeatServiceTest {
     }
 
     @Test
-    @DisplayName("lockSeats locks available seats until timeout")
+    @DisplayName("lockSeats locks available seats in deterministic sorted order until timeout")
     void testLockSeats_Success() {
-        when(seatRepository.findAllById(List.of(101L, 102L))).thenReturn(List.of(seat1, seat2));
+        when(seatRepository.findAllByIdInWithLock(List.of(101L, 102L))).thenReturn(List.of(seat1, seat2));
         when(seatRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        List<SeatResponseDTO> locked = seatService.lockSeats(List.of(101L, 102L), 15);
+        List<SeatResponseDTO> locked = seatService.lockSeats(List.of(102L, 101L), 15);
 
         assertThat(locked).hasSize(2);
         assertThat(seat1.getStatus()).isEqualTo(SeatStatus.LOCKED);
         assertThat(seat1.getLockedUntil()).isAfter(LocalDateTime.now().plusMinutes(14));
         assertThat(seat2.getStatus()).isEqualTo(SeatStatus.LOCKED);
+        verify(seatRepository).findAllByIdInWithLock(List.of(101L, 102L));
         verify(seatRepository).saveAll(anyList());
+    }
+
+    @Test
+    @DisplayName("lockSeats rejects duplicate seat IDs")
+    void testLockSeats_DuplicateIdsRejected() {
+        assertThatThrownBy(() -> seatService.lockSeats(List.of(101L, 101L), 10))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Duplicate seat IDs");
+        verify(seatRepository, never()).findAllByIdInWithLock(anyList());
     }
 
     @Test
     @DisplayName("lockSeats throws IllegalStateException when seat is already booked")
     void testLockSeats_AlreadyBooked() {
         seat1.setStatus(SeatStatus.BOOKED);
-        when(seatRepository.findAllById(List.of(101L))).thenReturn(List.of(seat1));
+        when(seatRepository.findAllByIdInWithLock(List.of(101L))).thenReturn(List.of(seat1));
 
         assertThatThrownBy(() -> seatService.lockSeats(List.of(101L), 10))
                 .isInstanceOf(IllegalStateException.class)
@@ -126,7 +136,7 @@ class SeatServiceTest {
     void testLockSeats_AlreadyLocked() {
         seat1.setStatus(SeatStatus.LOCKED);
         seat1.setLockedUntil(LocalDateTime.now().plusMinutes(5));
-        when(seatRepository.findAllById(List.of(101L))).thenReturn(List.of(seat1));
+        when(seatRepository.findAllByIdInWithLock(List.of(101L))).thenReturn(List.of(seat1));
 
         assertThatThrownBy(() -> seatService.lockSeats(List.of(101L), 10))
                 .isInstanceOf(IllegalStateException.class)
@@ -138,7 +148,7 @@ class SeatServiceTest {
     void testUnlockSeats_Success() {
         seat1.setStatus(SeatStatus.LOCKED);
         seat1.setLockedUntil(LocalDateTime.now().plusMinutes(5));
-        when(seatRepository.findAllById(List.of(101L))).thenReturn(List.of(seat1));
+        when(seatRepository.findAllByIdInWithLock(List.of(101L))).thenReturn(List.of(seat1));
         when(seatRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
 
         List<SeatResponseDTO> result = seatService.unlockSeats(List.of(101L));

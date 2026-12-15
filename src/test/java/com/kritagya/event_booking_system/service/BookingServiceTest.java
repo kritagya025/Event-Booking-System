@@ -166,7 +166,7 @@ class BookingServiceTest {
     @Test
     @DisplayName("Should throw BookingNotFoundException")
     void getBooking_NotFound() {
-        when(bookingRepository.findById(99L)).thenReturn(Optional.empty());
+        when(bookingRepository.findByIdWithDetails(99L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> bookingService.getBooking(99L))
                 .isInstanceOf(BookingNotFoundException.class);
@@ -204,7 +204,7 @@ class BookingServiceTest {
         requestDTO.setSeatIds(List.of(999L));
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(eventRepository.findByIdAndDeletedFalseWithLock(1L)).thenReturn(Optional.of(event));
-        when(seatRepository.findByIdWithLock(999L)).thenReturn(Optional.empty());
+        when(seatRepository.findAllByIdInWithLock(List.of(999L))).thenReturn(List.of());
 
         assertThatThrownBy(() -> bookingService.createBooking(requestDTO))
                 .isInstanceOf(SeatNotFoundException.class);
@@ -225,10 +225,48 @@ class BookingServiceTest {
         requestDTO.setSeatIds(List.of(101L));
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(eventRepository.findByIdAndDeletedFalseWithLock(1L)).thenReturn(Optional.of(event));
-        when(seatRepository.findByIdWithLock(101L)).thenReturn(Optional.of(foreignSeat));
+        when(seatRepository.findAllByIdInWithLock(List.of(101L))).thenReturn(List.of(foreignSeat));
 
         assertThatThrownBy(() -> bookingService.createBooking(requestDTO))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("does not belong to the venue");
+    }
+
+    @Test
+    @DisplayName("Should reject booking containing duplicate seat IDs")
+    void createBooking_DuplicateSeatIdsRejected() {
+        requestDTO.setQuantity(2);
+        requestDTO.setSeatIds(List.of(101L, 101L));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(eventRepository.findByIdAndDeletedFalseWithLock(1L)).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> bookingService.createBooking(requestDTO))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Duplicate seat IDs");
+        verify(seatRepository, never()).findAllByIdInWithLock(anyList());
+    }
+
+    @Test
+    @DisplayName("Should batch-lock seats in deterministic ascending order to prevent deadlocks")
+    void createBooking_LocksSeatsInSortedOrder() {
+        ReflectionTestUtils.setField(venue, "id", 10L);
+        Seat seatA = new Seat("A1", "A", SeatType.REGULAR, SeatStatus.AVAILABLE, venue);
+        ReflectionTestUtils.setField(seatA, "id", 101L);
+        Seat seatB = new Seat("A2", "A", SeatType.REGULAR, SeatStatus.AVAILABLE, venue);
+        ReflectionTestUtils.setField(seatB, "id", 102L);
+
+        requestDTO.setQuantity(2);
+        requestDTO.setSeatIds(List.of(102L, 101L));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(eventRepository.findByIdAndDeletedFalseWithLock(1L)).thenReturn(Optional.of(event));
+        when(seatRepository.findAllByIdInWithLock(List.of(101L, 102L))).thenReturn(List.of(seatA, seatB));
+        when(eventRepository.save(any(Event.class))).thenReturn(event);
+        when(bookingRepository.save(any(Booking.class))).thenReturn(booking);
+
+        bookingService.createBooking(requestDTO);
+
+        verify(seatRepository).findAllByIdInWithLock(List.of(101L, 102L));
+        assertThat(seatA.getStatus()).isEqualTo(SeatStatus.BOOKED);
+        assertThat(seatB.getStatus()).isEqualTo(SeatStatus.BOOKED);
     }
 }

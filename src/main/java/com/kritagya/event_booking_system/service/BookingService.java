@@ -8,10 +8,12 @@ import com.kritagya.event_booking_system.entity.Seat;
 import com.kritagya.event_booking_system.entity.User;
 import com.kritagya.event_booking_system.entity.Ticket;
 import com.kritagya.event_booking_system.enums.BookingStatus;
+import com.kritagya.event_booking_system.enums.Role;
 import com.kritagya.event_booking_system.enums.SeatStatus;
 import com.kritagya.event_booking_system.enums.TicketStatus;
 import com.kritagya.event_booking_system.exception.BookingNotFoundException;
 import com.kritagya.event_booking_system.exception.EventNotFoundException;
+import com.kritagya.event_booking_system.exception.SeatNotFoundException;
 import com.kritagya.event_booking_system.exception.UserNotFoundException;
 import com.kritagya.event_booking_system.logging.AuditLogger;
 import com.kritagya.event_booking_system.mapper.BookingMapper;
@@ -24,16 +26,17 @@ import com.kritagya.event_booking_system.websocket.SeatUpdatePublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import com.kritagya.event_booking_system.enums.SeatType;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -120,25 +123,36 @@ public class BookingService {
         );
 
         if (request.getSeatIds() != null && !request.getSeatIds().isEmpty()) {
-            List<Seat> seatsToBook = new ArrayList<>();
-            for (Long seatId : request.getSeatIds()) {
-                Seat seat = seatRepository.findByIdWithLock(seatId)
-                        .orElseThrow(() -> new com.kritagya.event_booking_system.exception.SeatNotFoundException(seatId));
-
-                if (seat.getVenue() == null || event.getVenue() == null
-                        || seat.getVenue().getId() == null
-                        || !java.util.Objects.equals(seat.getVenue().getId(), event.getVenue().getId())) {
-                    throw new IllegalArgumentException("Seat " + seat.getSeatNumber() + " (ID: " + seatId
-                            + ") does not belong to the venue for event: " + event.getName());
-                }
-                seatsToBook.add(seat);
+            final Set<Long> uniqueSeatIds = new HashSet<>(request.getSeatIds());
+            if (uniqueSeatIds.size() != request.getSeatIds().size()) {
+                throw new IllegalArgumentException("Duplicate seat IDs are not allowed in a booking");
             }
 
+            // Lock seats in deterministic ascending ID order to avoid lock-order deadlocks and N+1 lock queries
+            final List<Long> sortedSeatIds = request.getSeatIds().stream().sorted().toList();
+            final List<Seat> seatsToBook = seatRepository.findAllByIdInWithLock(sortedSeatIds);
+
+            if (seatsToBook.size() != sortedSeatIds.size()) {
+                final Set<Long> foundIds = seatsToBook.stream().map(Seat::getId).collect(Collectors.toSet());
+                final Long missingSeatId = sortedSeatIds.stream()
+                        .filter(id -> !foundIds.contains(id))
+                        .findFirst()
+                        .orElse(sortedSeatIds.get(0));
+                throw new SeatNotFoundException(missingSeatId);
+            }
+
+            final LocalDateTime now = LocalDateTime.now();
             for (Seat seat : seatsToBook) {
+                if (seat.getVenue() == null || event.getVenue() == null
+                        || seat.getVenue().getId() == null
+                        || !Objects.equals(seat.getVenue().getId(), event.getVenue().getId())) {
+                    throw new IllegalArgumentException("Seat " + seat.getSeatNumber() + " (ID: " + seat.getId()
+                            + ") does not belong to the venue for event: " + event.getName());
+                }
                 if (seat.getStatus() == SeatStatus.BOOKED) {
                     throw new IllegalArgumentException("Seat " + seat.getSeatNumber() + " is already booked");
                 }
-                if (seat.getStatus() == SeatStatus.LOCKED && seat.getLockedUntil() != null && seat.getLockedUntil().isAfter(LocalDateTime.now())) {
+                if (seat.getStatus() == SeatStatus.LOCKED && seat.getLockedUntil() != null && seat.getLockedUntil().isAfter(now)) {
                     throw new IllegalArgumentException("Seat " + seat.getSeatNumber() + " is currently locked");
                 }
                 seat.setStatus(SeatStatus.BOOKED);
@@ -166,27 +180,31 @@ public class BookingService {
         return BookingMapper.toDTO(savedBooking);
     }
 
+    @Transactional(readOnly = true)
     public List<BookingResponseDTO> getAllBookings() {
-        return bookingRepository.findAll()
+        return bookingRepository.findAllWithDetails()
                 .stream()
                 .map(BookingMapper::toDTO)
                 .collect(Collectors.toList());
     }
 
-    public BookingResponseDTO getBooking(Long id) {
+    @Transactional(readOnly = true)
+    public BookingResponseDTO getBooking(final Long id) {
         return getBooking(id, null);
     }
 
-    public BookingResponseDTO getBooking(Long id, User currentUser) {
-        Booking booking = bookingRepository.findById(id)
+    @Transactional(readOnly = true)
+    public BookingResponseDTO getBooking(final Long id, final User currentUser) {
+        final Booking booking = bookingRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new BookingNotFoundException(id));
-        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != com.kritagya.event_booking_system.enums.Role.ADMIN) {
-            throw new org.springframework.security.access.AccessDeniedException("Access denied: You are not authorized to access this booking.");
+        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != Role.ADMIN) {
+            throw new AccessDeniedException("Access denied: You are not authorized to access this booking.");
         }
         return BookingMapper.toDTO(booking);
     }
 
-    public List<BookingResponseDTO> getBookingsByUser(Long userId) {
+    @Transactional(readOnly = true)
+    public List<BookingResponseDTO> getBookingsByUser(final Long userId) {
         if (!userRepository.existsById(userId)) {
             throw new UserNotFoundException(userId);
         }
@@ -197,17 +215,17 @@ public class BookingService {
     }
 
     @Transactional
-    public BookingResponseDTO cancelBooking(Long id) {
+    public BookingResponseDTO cancelBooking(final Long id) {
         return cancelBooking(id, null);
     }
 
     @Transactional
-    public BookingResponseDTO cancelBooking(Long id, User currentUser) {
-        Booking booking = bookingRepository.findById(id)
+    public BookingResponseDTO cancelBooking(final Long id, final User currentUser) {
+        final Booking booking = bookingRepository.findById(id)
                 .orElseThrow(() -> new BookingNotFoundException(id));
 
-        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != com.kritagya.event_booking_system.enums.Role.ADMIN) {
-            throw new org.springframework.security.access.AccessDeniedException("Access denied: You are not authorized to cancel this booking.");
+        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != Role.ADMIN) {
+            throw new AccessDeniedException("Access denied: You are not authorized to cancel this booking.");
         }
 
         if (booking.getBookingStatus() == BookingStatus.CANCELLED) {
@@ -216,8 +234,14 @@ public class BookingService {
 
         booking.setBookingStatus(BookingStatus.CANCELLED);
 
+        // Lock event first to prevent lost inventory updates against concurrent bookings
+        final Event bookingEvent = booking.getEvent();
+        final Event event = (bookingEvent != null && bookingEvent.getId() != null)
+                ? eventRepository.findByIdAndDeletedFalseWithLock(bookingEvent.getId()).orElse(bookingEvent)
+                : bookingEvent;
+
         // Cancel all associated tickets
-        List<Ticket> tickets = ticketRepository.findByBookingId(id);
+        final List<Ticket> tickets = ticketRepository.findByBookingId(id);
         for (Ticket ticket : tickets) {
             ticket.setTicketStatus(TicketStatus.CANCELLED);
         }
@@ -226,14 +250,22 @@ public class BookingService {
         }
 
         if (booking.getSeats() != null && !booking.getSeats().isEmpty()) {
-            for (Seat seat : booking.getSeats()) {
+            final List<Long> seatIds = booking.getSeats().stream()
+                    .map(Seat::getId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .sorted()
+                    .toList();
+            final List<Seat> seatsToRelease = seatIds.isEmpty()
+                    ? booking.getSeats()
+                    : seatRepository.findAllByIdInWithLock(seatIds);
+            for (Seat seat : seatsToRelease) {
                 seat.setStatus(SeatStatus.AVAILABLE);
                 seat.setLockedUntil(null);
             }
-            seatRepository.saveAll(booking.getSeats());
+            seatRepository.saveAll(seatsToRelease);
         }
 
-        Event event = booking.getEvent();
         int currentSeats = event.getAvailableSeats() != null ? event.getAvailableSeats() : 0;
         int capacity = (event.getVenue() != null && event.getVenue().getCapacity() != null) ? event.getVenue().getCapacity() : Integer.MAX_VALUE;
         event.setAvailableSeats(Math.min(capacity, Math.max(0, currentSeats + booking.getQuantity())));
