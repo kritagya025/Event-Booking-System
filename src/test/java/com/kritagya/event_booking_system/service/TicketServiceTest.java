@@ -10,6 +10,7 @@ import com.kritagya.event_booking_system.enums.Role;
 import com.kritagya.event_booking_system.enums.TicketStatus;
 import com.kritagya.event_booking_system.repository.BookingRepository;
 import com.kritagya.event_booking_system.repository.TicketRepository;
+import com.kritagya.event_booking_system.service.pdf.TicketPdfRenderer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,9 @@ class TicketServiceTest {
 
     @Mock
     private QrCodeService qrCodeService;
+
+    @Mock
+    private TicketPdfRenderer ticketPdfRenderer;
 
     @InjectMocks
     private TicketService ticketService;
@@ -197,5 +201,19 @@ class TicketServiceTest {
         assertThatThrownBy(() -> ticketService.generateTicketPdf(1L, owner))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Cannot download PDF for a cancelled ticket");
+        verifyNoInteractions(ticketPdfRenderer);
+    }
+
+    @Test
+    @DisplayName("generateTicketPdf delegates active ticket PDF rendering to TicketPdfRenderer")
+    void testGenerateTicketPdf_DelegatesToRenderer() {
+        byte[] expectedPdf = "%PDF-stub".getBytes();
+        when(ticketRepository.findById(1L)).thenReturn(Optional.of(ticket));
+        when(ticketPdfRenderer.renderTicketPdf(ticket)).thenReturn(expectedPdf);
+
+        byte[] result = ticketService.generateTicketPdf(1L, owner);
+
+        assertThat(result).isEqualTo(expectedPdf);
+        verify(ticketPdfRenderer).renderTicketPdf(ticket);
     }
 }
