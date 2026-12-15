@@ -5,6 +5,7 @@ import com.kritagya.event_booking_system.dto.CouponResponseDTO;
 import com.kritagya.event_booking_system.entity.Coupon;
 import com.kritagya.event_booking_system.enums.DiscountType;
 import com.kritagya.event_booking_system.exception.ResourceNotFoundException;
+import com.kritagya.event_booking_system.mapper.CouponMapper;
 import com.kritagya.event_booking_system.repository.CouponRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,20 +37,13 @@ public class CouponService {
 
         DiscountType discountType = DiscountType.valueOf(request.getDiscountType().toUpperCase());
 
-        Coupon coupon = new Coupon(
-                request.getCode().toUpperCase(),
-                discountType,
-                request.getDiscountValue(),
-                request.getExpiryDate(),
-                request.getUsageLimit(),
-                request.getMinBookingAmount()
-        );
+        Coupon coupon = CouponMapper.toEntity(request, discountType);
 
         Coupon savedCoupon = couponRepository.save(coupon);
         log.info("Coupon created: code={}, type={}, value={}", savedCoupon.getCode(),
                 savedCoupon.getDiscountType(), savedCoupon.getDiscountValue());
 
-        return mapToDTO(savedCoupon);
+        return CouponMapper.toDTO(savedCoupon);
     }
 
     @Transactional(readOnly = true)
@@ -59,7 +53,7 @@ public class CouponService {
 
         validateCouponConstraints(coupon, bookingAmount);
 
-        return mapToDTO(coupon);
+        return CouponMapper.toDTO(coupon);
     }
 
     public BigDecimal calculateDiscount(String code, BigDecimal originalAmount, LocalDate eventDate) {
@@ -111,7 +105,7 @@ public class CouponService {
     @Transactional(readOnly = true)
     public List<CouponResponseDTO> getAllCoupons() {
         return couponRepository.findAll().stream()
-                .map(this::mapToDTO)
+                .map(CouponMapper::toDTO)
                 .collect(Collectors.toList());
     }
 
@@ -123,7 +117,7 @@ public class CouponService {
         coupon.setActive(!coupon.isActive());
         Coupon saved = couponRepository.save(coupon);
         log.info("Coupon id={} code={} status toggled to active={}", saved.getId(), saved.getCode(), saved.isActive());
-        return mapToDTO(saved);
+        return CouponMapper.toDTO(saved);
     }
 
     @Transactional
@@ -150,19 +144,5 @@ public class CouponService {
             throw new IllegalArgumentException("Minimum booking amount of "
                     + coupon.getMinBookingAmount() + " required for this coupon.");
         }
-    }
-
-    private CouponResponseDTO mapToDTO(Coupon coupon) {
-        return new CouponResponseDTO(
-                coupon.getId(),
-                coupon.getCode(),
-                coupon.getDiscountType().name(),
-                coupon.getDiscountValue(),
-                coupon.getExpiryDate(),
-                coupon.getUsageLimit(),
-                coupon.getUsedCount(),
-                coupon.getMinBookingAmount(),
-                coupon.isActive()
-        );
     }
 }

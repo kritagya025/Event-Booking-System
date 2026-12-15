@@ -10,7 +10,6 @@ import com.kritagya.event_booking_system.entity.Seat;
 import com.kritagya.event_booking_system.entity.User;
 import com.kritagya.event_booking_system.entity.Ticket;
 import com.kritagya.event_booking_system.enums.BookingStatus;
-import com.kritagya.event_booking_system.enums.Role;
 import com.kritagya.event_booking_system.enums.SeatStatus;
 import com.kritagya.event_booking_system.enums.TicketStatus;
 import com.kritagya.event_booking_system.exception.BookingNotFoundException;
@@ -24,11 +23,11 @@ import com.kritagya.event_booking_system.repository.EventRepository;
 import com.kritagya.event_booking_system.repository.SeatRepository;
 import com.kritagya.event_booking_system.repository.TicketRepository;
 import com.kritagya.event_booking_system.repository.UserRepository;
+import com.kritagya.event_booking_system.security.AuthorizationGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -197,9 +196,8 @@ public class BookingService {
     public BookingResponseDTO getBooking(final Long id, final User currentUser) {
         final Booking booking = bookingRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new BookingNotFoundException(id));
-        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != Role.ADMIN) {
-            throw new AccessDeniedException("Access denied: You are not authorized to access this booking.");
-        }
+        AuthorizationGuard.assertBookingOwnerOrAdmin(booking, currentUser,
+                "Access denied: You are not authorized to access this booking.");
         return BookingMapper.toDTO(booking);
     }
 
@@ -224,9 +222,8 @@ public class BookingService {
         final Booking booking = bookingRepository.findById(id)
                 .orElseThrow(() -> new BookingNotFoundException(id));
 
-        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != Role.ADMIN) {
-            throw new AccessDeniedException("Access denied: You are not authorized to cancel this booking.");
-        }
+        AuthorizationGuard.assertBookingOwnerOrAdmin(booking, currentUser,
+                "Access denied: You are not authorized to cancel this booking.");
 
         if (booking.getBookingStatus() == BookingStatus.CANCELLED) {
             throw new IllegalArgumentException("Booking is already cancelled");

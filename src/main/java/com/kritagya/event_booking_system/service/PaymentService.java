@@ -4,15 +4,17 @@ import com.kritagya.event_booking_system.dto.PaymentRequestDTO;
 import com.kritagya.event_booking_system.dto.PaymentResponseDTO;
 import com.kritagya.event_booking_system.entity.Booking;
 import com.kritagya.event_booking_system.entity.Payment;
+import com.kritagya.event_booking_system.entity.User;
+import com.kritagya.event_booking_system.enums.BookingStatus;
 import com.kritagya.event_booking_system.enums.PaymentMethod;
 import com.kritagya.event_booking_system.enums.PaymentStatus;
-import com.kritagya.event_booking_system.enums.BookingStatus;
 import com.kritagya.event_booking_system.exception.BookingNotFoundException;
 import com.kritagya.event_booking_system.exception.PaymentNotFoundException;
 import com.kritagya.event_booking_system.logging.AuditLogger;
 import com.kritagya.event_booking_system.mapper.PaymentMapper;
 import com.kritagya.event_booking_system.repository.BookingRepository;
 import com.kritagya.event_booking_system.repository.PaymentRepository;
+import com.kritagya.event_booking_system.security.AuthorizationGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -48,13 +50,12 @@ public class PaymentService {
     }
 
     @Transactional
-    public PaymentResponseDTO createPayment(PaymentRequestDTO request, com.kritagya.event_booking_system.entity.User currentUser) {
-        Booking booking = bookingRepository.findById(request.getBookingId())
+    public PaymentResponseDTO createPayment(final PaymentRequestDTO request, final User currentUser) {
+        final Booking booking = bookingRepository.findById(request.getBookingId())
                 .orElseThrow(() -> new BookingNotFoundException(request.getBookingId()));
 
-        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != com.kritagya.event_booking_system.enums.Role.ADMIN) {
-            throw new org.springframework.security.access.AccessDeniedException("Access denied: You are not authorized to create payment for this booking.");
-        }
+        AuthorizationGuard.assertBookingOwnerOrAdmin(booking, currentUser,
+                "Access denied: You are not authorized to create payment for this booking.");
 
         if (booking.getBookingStatus() == BookingStatus.CANCELLED) {
             throw new IllegalStateException("Cannot process payment for a cancelled booking");
@@ -91,38 +92,41 @@ public class PaymentService {
         return PaymentMapper.toDTO(savedPayment);
     }
 
-    public PaymentResponseDTO getPayment(Long id) {
+    @Transactional(readOnly = true)
+    public PaymentResponseDTO getPayment(final Long id) {
         return getPayment(id, null);
     }
 
-    public PaymentResponseDTO getPayment(Long id, com.kritagya.event_booking_system.entity.User currentUser) {
-        Payment payment = paymentRepository.findById(id)
+    @Transactional(readOnly = true)
+    public PaymentResponseDTO getPayment(final Long id, final User currentUser) {
+        final Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new PaymentNotFoundException(id));
 
-        if (currentUser != null && !payment.getBooking().getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != com.kritagya.event_booking_system.enums.Role.ADMIN) {
-            throw new org.springframework.security.access.AccessDeniedException("Access denied: You are not authorized to view this payment.");
-        }
+        AuthorizationGuard.assertBookingOwnerOrAdmin(payment.getBooking(), currentUser,
+                "Access denied: You are not authorized to view this payment.");
 
         return PaymentMapper.toDTO(payment);
     }
 
-    public PaymentResponseDTO getPaymentByBooking(Long bookingId) {
+    @Transactional(readOnly = true)
+    public PaymentResponseDTO getPaymentByBooking(final Long bookingId) {
         return getPaymentByBooking(bookingId, null);
     }
 
-    public PaymentResponseDTO getPaymentByBooking(Long bookingId, com.kritagya.event_booking_system.entity.User currentUser) {
-        Booking booking = bookingRepository.findById(bookingId)
+    @Transactional(readOnly = true)
+    public PaymentResponseDTO getPaymentByBooking(final Long bookingId, final User currentUser) {
+        final Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new BookingNotFoundException(bookingId));
 
-        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != com.kritagya.event_booking_system.enums.Role.ADMIN) {
-            throw new org.springframework.security.access.AccessDeniedException("Access denied: You are not authorized to view payment for this booking.");
-        }
+        AuthorizationGuard.assertBookingOwnerOrAdmin(booking, currentUser,
+                "Access denied: You are not authorized to view payment for this booking.");
 
-        Payment payment = paymentRepository.findByBookingId(bookingId)
+        final Payment payment = paymentRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new PaymentNotFoundException("Payment not found for booking id: " + bookingId));
         return PaymentMapper.toDTO(payment);
     }
 
+    @Transactional(readOnly = true)
     public List<PaymentResponseDTO> getAllPayments() {
         return paymentRepository.findAll()
                 .stream()
@@ -131,13 +135,12 @@ public class PaymentService {
     }
 
     @Transactional
-    public PaymentResponseDTO refundPayment(Long id, com.kritagya.event_booking_system.entity.User currentUser) {
-        Payment payment = paymentRepository.findById(id)
+    public PaymentResponseDTO refundPayment(final Long id, final User currentUser) {
+        final Payment payment = paymentRepository.findById(id)
                 .orElseThrow(() -> new PaymentNotFoundException(id));
 
-        if (currentUser != null && !payment.getBooking().getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != com.kritagya.event_booking_system.enums.Role.ADMIN) {
-            throw new org.springframework.security.access.AccessDeniedException("Access denied: You are not authorized to refund this payment.");
-        }
+        AuthorizationGuard.assertBookingOwnerOrAdmin(payment.getBooking(), currentUser,
+                "Access denied: You are not authorized to refund this payment.");
 
         if (payment.getPaymentStatus() == PaymentStatus.REFUNDED) {
             throw new IllegalStateException("Payment has already been refunded");
@@ -162,13 +165,12 @@ public class PaymentService {
     }
 
     @Transactional
-    public PaymentResponseDTO refundPaymentByBooking(Long bookingId, com.kritagya.event_booking_system.entity.User currentUser) {
-        Booking booking = bookingRepository.findById(bookingId)
+    public PaymentResponseDTO refundPaymentByBooking(final Long bookingId, final User currentUser) {
+        final Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new BookingNotFoundException(bookingId));
 
-        if (currentUser != null && !booking.getUser().getId().equals(currentUser.getId()) && currentUser.getRole() != com.kritagya.event_booking_system.enums.Role.ADMIN) {
-            throw new org.springframework.security.access.AccessDeniedException("Access denied: You are not authorized to refund payment for this booking.");
-        }
+        AuthorizationGuard.assertBookingOwnerOrAdmin(booking, currentUser,
+                "Access denied: You are not authorized to refund payment for this booking.");
 
         Payment payment = paymentRepository.findByBookingId(bookingId)
                 .orElseThrow(() -> new PaymentNotFoundException("Payment not found for booking id: " + bookingId));

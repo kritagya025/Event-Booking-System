@@ -6,6 +6,7 @@ import jakarta.validation.Path;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -193,5 +194,29 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
         assertNotNull(response.getBody());
         assertEquals("An unexpected error occurred", response.getBody().getMessage());
+    }
+
+    @Test
+    @DisplayName("ConflictException returns HTTP 409")
+    void handleConflict() {
+        ConflictException ex = new ConflictException("Seat already locked");
+        ResponseEntity<ErrorResponse> response = exceptionHandler.handleConflict(ex);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(409, response.getBody().getStatus());
+        assertEquals("Seat already locked", response.getBody().getMessage());
+    }
+
+    @Test
+    @DisplayName("DataIntegrityViolationException returns sanitized HTTP 409 without SQL details")
+    void handleDataIntegrityViolation() {
+        DataIntegrityViolationException ex = new DataIntegrityViolationException("could not execute statement; SQL [insert into ticket...]");
+        ResponseEntity<ErrorResponse> response = exceptionHandler.handleDataIntegrityViolation(ex);
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(409, response.getBody().getStatus());
+        assertFalse(response.getBody().getMessage().contains("SQL"));
     }
 }

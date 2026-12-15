@@ -5,17 +5,16 @@ import com.kritagya.event_booking_system.entity.Booking;
 import com.kritagya.event_booking_system.entity.Ticket;
 import com.kritagya.event_booking_system.entity.User;
 import com.kritagya.event_booking_system.enums.BookingStatus;
-import com.kritagya.event_booking_system.enums.Role;
 import com.kritagya.event_booking_system.enums.TicketStatus;
 import com.kritagya.event_booking_system.exception.BookingNotFoundException;
 import com.kritagya.event_booking_system.exception.ResourceNotFoundException;
 import com.kritagya.event_booking_system.mapper.TicketMapper;
 import com.kritagya.event_booking_system.repository.BookingRepository;
 import com.kritagya.event_booking_system.repository.TicketRepository;
+import com.kritagya.event_booking_system.security.AuthorizationGuard;
 import com.kritagya.event_booking_system.service.pdf.TicketPdfRenderer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -235,14 +234,6 @@ public class TicketService {
                                      final User currentUser,
                                      final boolean allowOrganizer,
                                      final String errorMessage) {
-        if (currentUser == null) {
-            return;
-        }
-        final boolean isOwner = booking.getUser().getId().equals(currentUser.getId());
-        final boolean isAdmin = currentUser.getRole() == Role.ADMIN;
-        final boolean isOrganizerAllowed = allowOrganizer && currentUser.getRole() == Role.ORGANIZER;
-        if (!isOwner && !isAdmin && !isOrganizerAllowed) {
-            throw new AccessDeniedException(errorMessage);
-        }
+        AuthorizationGuard.assertBookingAccess(booking, currentUser, allowOrganizer, errorMessage);
     }
 }
