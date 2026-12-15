@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Upload, AlertCircle, Trash2, Calendar, MapPin, DollarSign, Users } from 'lucide-react';
+import { X, Upload, AlertCircle, Trash2 } from 'lucide-react';
 import { apiFetch, getStoredToken, BASE_URL } from '../services/api';
 
 export default function CreateEventModal({ isOpen, onClose, showToast, onEventCreated, initialName = '' }) {

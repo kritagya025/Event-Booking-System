@@ -297,11 +297,6 @@ export default function App() {
             onNavigate={handleNavigate}
             activeTab={activeTab}
             onLogout={handleLogout}
-            onOpenIntro={() => {
-              window.scrollTo({ top: 0, behavior: 'instant' });
-              setShowWelcomePortal(true);
-              window.location.hash = 'intro';
-            }}
             searchKeyword={filters.keyword}
             onSearchChange={(kw) => {
               const nextFilters = { ...filtersRef.current, keyword: kw };

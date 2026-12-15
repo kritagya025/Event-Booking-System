@@ -3,14 +3,13 @@ import {
   Ticket, User, LogOut, ShieldCheck, QrCode, 
   Menu, X, Heart, Film, Plus, Sparkles
 } from 'lucide-react';
-import { BalloonSticker, DiscoBallSticker, SparklesSticker, TicketSticker, PopcornBucketSticker } from './CustomStickers';
+import { BalloonSticker, DiscoBallSticker, SparklesSticker, TicketSticker } from './CustomStickers';
 
 export default function Navbar({ 
   currentUser, 
   onNavigate, 
   activeTab, 
-  onLogout,
-  onOpenIntro
+  onLogout
 }) {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

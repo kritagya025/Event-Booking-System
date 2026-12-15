@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Activity, Trash2, Shield, Users, Ticket, TrendingUp, CheckCircle } from 'lucide-react';
+import { Activity, Trash2, Shield, TrendingUp, CheckCircle } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { formatPrice } from '../services/currency';
 import AdminDashboardSkeleton from './AdminDashboardSkeleton';

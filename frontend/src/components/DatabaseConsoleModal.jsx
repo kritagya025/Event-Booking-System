@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, RefreshCw, Database, Server, HardDrive } from 'lucide-react';
+import { X, RefreshCw, Database, Server } from 'lucide-react';
 import { apiFetch } from '../services/api';
 
 export default function DatabaseConsoleModal({ isOpen, onClose }) {

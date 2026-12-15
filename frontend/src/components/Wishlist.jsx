@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Bookmark, Calendar, MapPin, Trash2, ArrowRight } from 'lucide-react';
+import { Calendar, MapPin, Trash2, ArrowRight } from 'lucide-react';
 import { apiFetch } from '../services/api';
 import { formatPrice } from '../services/currency';
 import { BalloonSticker } from './CustomStickers';

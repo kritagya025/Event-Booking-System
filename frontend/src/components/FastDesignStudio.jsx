@@ -1,9 +1,8 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { 
-  Sun, Moon, ArrowUpRight, Zap, Layers, Sparkles, 
-  Eye, Compass, MoveRight, ChevronDown, CheckCircle2, 
-  ExternalLink, Volume2, VolumeX, Menu, X 
+import {
+  Sun, Moon, ArrowUpRight, Zap, Layers,
+  ChevronDown, Menu, X
 } from 'lucide-react';
 
 // ─── 12 UBERDESIGNER TEMPLATES DATA ───
@@ -240,7 +239,6 @@ export default function FastDesignStudio({ onBackToEventHub }) {
 
   const [activeTemplate, setActiveTemplate] = useState(TEMPLATES[0]);
   const [scrollProgress, setScrollProgress] = useState(0);
-  const [cursorVelocity, setCursorVelocity] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const containerRef = useRef(null);
@@ -254,7 +252,6 @@ export default function FastDesignStudio({ onBackToEventHub }) {
   const rendererRef = useRef(null);
   const glassLogoMeshRef = useRef(null);
   const cardsGroupRef = useRef(null);
-  const sphereGroupRef = useRef(null);
   const cardMeshesRef = useRef([]);
 
   // RGB Split text displacement state calculated on fast cursor jerk

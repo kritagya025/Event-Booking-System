@@ -113,7 +113,6 @@ export default function MyBookings({ currentUser, showToast }) {
 
     // Clean EventHub Printable Pass Stub Fallback
     try {
-      const eventImg = booking.event?.bannerImageUrl || (booking.event?.category?.toUpperCase().includes('TECH') ? '/images/tech.jpg' : '/images/concert.jpg');
       const passWindow = window.open('', '_blank');
       if (passWindow) {
         passWindow.document.write(`

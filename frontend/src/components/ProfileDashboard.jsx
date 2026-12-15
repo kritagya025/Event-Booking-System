@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Mail, Phone, Edit3, X, LogOut, Shield, Ticket, Bookmark, DollarSign } from 'lucide-react';
-import { apiFetch, BASE_URL } from '../services/api';
+import { Mail, Phone, Edit3, X, LogOut, Shield } from 'lucide-react';
+import { apiFetch } from '../services/api';
 import { formatPrice } from '../services/currency';
 import ProfileSkeleton from './ProfileSkeleton';
 

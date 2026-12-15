@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, RefreshCw, CheckCircle, Activity, ShieldCheck, Zap } from 'lucide-react';
+import { X, RefreshCw, CheckCircle } from 'lucide-react';
 import { apiFetch } from '../services/api';
 
 export default function SystemStatusModal({ isOpen, onClose }) {
