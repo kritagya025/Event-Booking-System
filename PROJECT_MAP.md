@@ -36,18 +36,21 @@ src/main/java/com/kritagya/event_booking_system/
 ├── auth/                # Authentication controllers/DTOs
 ├── config/              # App configuration (JPA auditing, OpenAPI, Redis, WebSocket, data init)
 ├── controller/          # REST controllers (15 controllers)
+├── domain/
+│   └── event/           # Domain event records & post-commit listeners (BookingDomainEventListener)
 ├── dto/                 # Request/Response DTOs
 │   └── admin/           # Admin-specific DTOs
 ├── entity/              # JPA entities (BaseEntity + 12 domain entities)
 ├── enums/               # Status & type enums (BookingStatus, PaymentStatus, Role, etc.)
-├── exception/           # Custom exceptions & global handler
+├── exception/           # Custom exceptions (incl. ConflictException) & GlobalExceptionHandler
 ├── logging/             # Request/response logging
-├── mapper/              # Entity ↔ DTO mappers
+├── mapper/              # Entity ↔ DTO mappers (incl. CouponMapper)
 ├── repository/          # Spring Data JPA repositories (12 repositories)
 ├── scheduler/           # Scheduled tasks
-├── security/            # JWT filter, Security config, Rate limiting
-├── service/             # Service interfaces (15 services)
-│   └── impl/            # Service implementations
+├── security/            # JWT filter, SecurityConfig, Rate limiting, AuthorizationGuard
+├── service/             # Service classes (16 services)
+│   ├── impl/            # Service implementation helpers
+│   └── pdf/             # TicketPdfRenderer (iText8 pass rendering)
 ├── specification/       # JPA Specification classes for dynamic queries
 └── websocket/           # WebSocket configuration/handlers
 ```
@@ -76,6 +79,18 @@ src/main/java/com/kritagya/event_booking_system/
 - `application-prod.properties` — production environment (strictly requires `jwt.secret=${JWT_SECRET}`).
 - `application-test.properties` — test environment (dedicated test key, consolidated auto-configuration exclusions).
 
+## Frontend Architecture (`frontend/src/`)
+
+- `App.jsx` — Top-level layout orchestration, navigation, and modal triggers
+- `components/` — Feature UIs plus modular packages:
+  - `home/` — `HeroSection`, `CreatorArcadeBar`, `ToyboxFeaturesSection`, `ExploreCatalogSection`, `Footer`
+  - `checkout/` — Multi-step checkout wizard (`SeatSelectionStep`, `BookingReviewStep`, `PaymentDetailsStep`, `OrderConfirmationStep`) orchestrated by `SeatMapModal.jsx`
+  - `common/` — Shared UI feedback (`ToastContainer`)
+- `hooks/` — `useEventCatalog` (filter/load/search/wishlist state), `useToasts`
+- `services/` — `api` (`ApiError`, single-flight 401 refresh), `eventsApi`, `bookingsApi`, `currency`, `websocket`
+- `utils/` — `eventUtils`, `seatUtils`
+- `data/` — `mockEvents` fallback catalog and regional hubs
+
 ## Testing
 
 - Test root: `src/test/java/com/kritagya/event_booking_system/`
@@ -91,12 +106,14 @@ src/main/java/com/kritagya/event_booking_system/
 
 ## Key Architectural Decisions
 
-- Layered architecture: Controller → Service Interface → ServiceImpl → Repository.
+- Layered architecture: Controller → Service → Repository with dedicated mapper classes.
 - Separate Request/Response DTOs (never expose entities directly).
-- Mapper layer for entity ↔ DTO conversion.
-- Centralized exception handling.
-- Specification pattern for dynamic filtering.
-- Rate limiting via Bucket4j filter.
+- Dedicated `TicketPdfRenderer` in `service/pdf/` isolating iText8 PDF layout from `TicketService`.
+- Decoupled booking post-commit side effects (`EmailService`, `WaitlistService`, `SeatUpdatePublisher`) via Spring domain events (`@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`).
+- Deterministic ascending seat-ID pessimistic write locking (`ORDER BY s.id ASC`) to prevent deadlocks, keeping outer-join fetches separate from `FOR UPDATE` queries.
+- Aggregated JPQL/DB queries and read-only transactions (`@Transactional(readOnly = true)`) eliminating N+1 analytics and dashboard full-table scans.
+- Centralized ownership validation via `AuthorizationGuard`, `ConflictException` (`409 CONFLICT`), and SQL-sanitized `DataIntegrityViolationException` handling in `GlobalExceptionHandler`.
+- Rate limiting via Bucket4j filter and `Permissions-Policy` via `StaticHeadersWriter`.
 - Request logging filter.
 
 ---

@@ -6,43 +6,39 @@
 
 ## Current Development Focus
 
-- Backend production security hardening and configuration isolation.
-- Resolving `@SpringBootTest` test context initialization latency/stall in `AuthControllerTest`.
-- Full-stack production readiness and documentation synchronization.
+- Full-stack architectural refactoring, concurrency safety, query optimization, and frontend modularization completed.
+- Documentation synchronization and full-suite verification.
 
 ## Recently Modified Modules
 
 | Date | Module/File | Change Summary |
 |------|-------------|----------------|
+| 2026-12-15 | `PROJECT_MAP.md`, `.agents/PROJECT_STATE.md` | Synchronized architecture map and working state with decoupled backend packages and modularized frontend structure. |
+| 2026-12-15 | `frontend/src/components/*` | Cleared all 30 remaining `oxlint` warnings across components (`Navbar`, `FastDesignStudio`, `MyBookings`, modals, dashboards) and removed dead `onOpenIntro` prop plumbing. |
+| 2026-12-15 | `frontend/src/components/SeatMapModal.jsx`, `components/checkout/*`, `utils/seatUtils.js` | Split 1,626-line checkout modal into `SeatSelectionStep`, `BookingReviewStep`, `PaymentDetailsStep`, `OrderConfirmationStep`, and shared `seatUtils`. |
+| 2026-12-15 | `frontend/src/App.jsx`, `hooks/*`, `components/home/*`, `components/common/ToastContainer.jsx` | Extracted `useEventCatalog`, `useToasts`, `ToastContainer`, and home section components (`HeroSection`, `CreatorArcadeBar`, `ToyboxFeaturesSection`, `ExploreCatalogSection`, `Footer`). |
+| 2026-12-15 | `frontend/src/services/*`, `utils/eventUtils.js`, `data/mockEvents.js` | Added single-flight 401 refresh and `ApiError` in `api.js`, extracted domain API wrappers and shared event utilities/data, removed dead `IntroSplashScreen.jsx`. |
+| 2026-12-15 | `security/AuthorizationGuard.java`, `mapper/CouponMapper.java`, `exception/ConflictException.java`, `exception/GlobalExceptionHandler.java`, `security/SecurityConfig.java` | Centralized ownership guards, extracted `CouponMapper`, mapped `409 CONFLICT` / SQL-sanitized `DataIntegrityViolationException`, and replaced deprecated headers API with `StaticHeadersWriter`. |
+| 2026-12-15 | `service/EventService.java`, `service/AdminService.java`, `repository/{Booking,Event}Repository.java` | Eliminated N+1 trending/popular queries and dashboard full-table heap scans using aggregated JPQL queries and read-only transactions. |
+| 2026-12-15 | `domain/event/*`, `service/BookingService.java` | Decoupled booking confirmation emails, waitlist promotion, and WebSocket broadcasts via `BookingCreatedEvent`/`BookingCancelledEvent` and `@TransactionalEventListener(AFTER_COMMIT)`. |
+| 2026-12-15 | `service/BookingService.java`, `service/SeatService.java`, `repository/SeatRepository.java`, `repository/BookingRepository.java` | Enforced deterministic ascending seat-ID pessimistic write locking (`ORDER BY s.id ASC`), duplicate seat guard, event locking on cancellation, and separated outer-join fetches from `FOR UPDATE`. |
+| 2026-12-15 | `service/pdf/TicketPdfRenderer.java`, `service/TicketService.java` | Extracted iText8 PDF ticket rendering into dedicated `TicketPdfRenderer` and deduplicated ticket validation/check-in helpers. |
 | 2026-11-13 | `security/SecurityConfig.java` | Configured standard HTTP security response headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`). |
-| 2026-11-13 | `config/RedisConfig.java` | Implemented `CachingConfigurer` with custom `CacheErrorHandler` for graceful cache failure degradation. |
-| 2026-11-13 | `exception/GlobalExceptionHandler.java` | Added `@ExceptionHandler` for `ConstraintViolationException`, `MissingServletRequestParameterException`, and `MethodArgumentTypeMismatchException`. |
-| 2026-11-13 | `controller/AuthControllerTest.java` | Expanded test coverage to 9 test cases covering cookie fallback, logout revocation, and password recovery. |
-| 2026-11-13 | `resources/application*.properties` | Explicitly configured `spring.jpa.open-in-view=false` across configurations. |
-| 2026-11-13 | `frontend/src/components/IntroSplashScreen.jsx` | Fixed unused imports and stabilized hook effect dependencies with `useCallback` (0 lint warnings). |
-| 2026-11-11 | `security/JwtUtil.java` | Added `@PostConstruct` startup validation for `jwt.secret` (missing, blank, known insecure default, invalid Base64, < 256 bits); pre-computed signing key; sanitized error messages. |
-| 2026-11-11 | `resources/application*.properties` | Removed insecure default key fallback from `application.properties`; enforced mandatory `JWT_SECRET` in `application-prod.properties`; added dedicated safe dev key in `application-dev.properties`; consolidated test auto-configuration exclusions in `application-test.properties`. |
-| 2026-11-11 | `security/JwtSecretValidationTest.java` | Created comprehensive unit and context runner test suite covering 8 validation and token operations. |
-| 2026-11-10 | `frontend/src/components/*` | Mobile responsive optimization across all 8 routes and modals (320px, 360px, 375px, 390px, 414px, 1280px); added mobile drawer; touch momentum scrolling; sticky docks. |
-| 2026-11-10 | `frontend/src/components/ProfileDashboard.jsx` | Fixed PDF download authentication by adding `credentials: 'include'` and removing invalid `localStorage` token dependency. |
-| 2026-11-10 | `frontend/src/App.jsx` | Associated search filter labels with input elements via `htmlFor`. |
-| 2026-11-10 | `frontend/src/components/MyBookings.jsx` | Added offline/local state reconciliation for cancelled bookings while preserving backend error handling. |
 
 ## Important Implementation Decisions
 
-1. **Fail-Fast Production Startup**: `JwtUtil` executes `@PostConstruct` validation on startup. If `JWT_SECRET` is missing, blank, matches the historical default, or is shorter than 256 bits, the container aborts with `IllegalStateException`.
-2. **Strict Profile Separation**: Production (`SPRING_PROFILES_ACTIVE=prod`) strictly requires external environment variables. Development defaults are kept isolated in `application-dev.properties` and cannot be activated in production.
-3. **Session Cookie Credentials**: All frontend fetch calls accessing authenticated resources or binary streams (e.g. PDF ticket generation) must supply `credentials: 'include'` to pass HttpOnly session cookies.
+1. **Post-Commit Domain Events**: Side effects (`EmailService`, `WaitlistService`, `SeatUpdatePublisher`) execute via `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)` so external I/O and broadcasts only fire after database commits.
+2. **Deadlock-Safe Pessimistic Seat Locking**: Seat lock queries lock rows deterministically ordered by ascending seat ID (`ORDER BY s.id ASC`) without outer joins, avoiding PostgreSQL `FOR UPDATE` outer-join errors and lock inversion deadlocks.
+3. **Resilient Single-Flight Auth Refresh**: Frontend `apiFetch` deduplicates concurrent 401 refresh requests via a single-flight promise and parses stored user JSON safely.
+4. **Fail-Fast Production Startup**: `JwtUtil` executes `@PostConstruct` validation on startup (`IllegalStateException` if `JWT_SECRET` is missing, blank, weak, or matches insecure default).
+5. **Strict Profile Separation**: Production (`SPRING_PROFILES_ACTIVE=prod`) strictly requires external environment variables isolated from `application-dev.properties`.
 
 ## Known Unresolved Issues
 
-- **`AuthControllerTest` ApplicationContext Initialization**: Full `@SpringBootTest` context bootstrapping stalls following JPA repository discovery in the test profile. Under diagnostic investigation with thread dumps to isolate the exact blocking resource (database connection acquisition, H2 lock, or bean dependency).
+- None currently active (`.\mvnw.cmd test` completes cleanly without context initialization stalls).
 
 ## Last Successful Verification
 
-- `GlobalExceptionHandlerTest`: 13/13 tests passed in 1.892s.
-- `AuthControllerTest`: 9/9 tests passed in 41.03s.
-- `SecurityFixesTest`: 9/9 tests passed in 35.26s.
-- `EventServiceTest`: 8/8 tests passed in 2.099s.
-- Frontend lint (`oxlint`): 0 warnings, 0 errors across 34 components.
-- Frontend production compilation: `vite build` succeeded with 0 errors.
+- Full Backend Test Suite (`.\mvnw.cmd test`): 198/198 tests passed (0 failures, 0 errors, 0 skipped) in ~75s.
+- Frontend lint (`npm run lint --prefix frontend` / `oxlint`): 0 warnings, 0 errors across 55 files.
+- Frontend production build (`npm run build --prefix frontend` / `vite build`): succeeded cleanly (1893 modules transformed).
